@@ -20,6 +20,29 @@ from .typography import C1_REPAIR
 _CONTROL = re.compile(r"[\x00-\x1f]")
 
 
+# A layer may set a note's figure in superscript characters ("⁴") where the
+# page already has it raised by markup (<sup>4</sup>). That is the same
+# figure: taken, it read <sup>⁴</sup>, raised twice over, and no note linker
+# reads ⁴ as 4. Sticky Power's feet went that way, thirty of fifty-six.
+_FIGURES = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹", "0123456789")
+
+
+def _raised_already(parts: list, k: int, mine: str, cand: str) -> bool:
+    """Whether our figure MINE, in text node K, stands inside a <sup> and
+    the layer's CAND is that figure in superscript characters."""
+    if not (mine.isdigit() and cand != mine and cand.translate(_FIGURES) == mine):
+        return False
+    for j in range(k - 1, -1, -1):
+        if parts[j].startswith("<"):
+            if re.match(r"<sup\b", parts[j], re.I):
+                return True
+            if re.match(r"</sup\b|<(?:p|li|h\d|td|th|div)\b", parts[j], re.I):
+                return False
+        elif parts[j].strip():
+            return False
+    return False
+
+
 # What a layer holds for a glyph set in a symbol font: a private-use code
 # point, or a control character. The publisher's bullet is U+F0B7 in the
 # layer of Principles of Macroeconomics and 0x83 in FM 3-06, and no reader
@@ -493,6 +516,8 @@ def reconcile_native_text(bodies: list[str], page_paths: list[str]) -> int:
                 # as "FINDING a JOB". With no evidence, the page keeps what
                 # it prints.
                 mine = ours[ti]
+                if _raised_already(parts, toks[ti][0], mine, cand):
+                    continue
                 if mine.lower() == cand.lower() and (
                         len(mine) == 1 or mine[1:] != cand[1:]):
                     continue

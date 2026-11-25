@@ -195,13 +195,33 @@ def _counts_from_one(bodies: list[str], page: int, pos: int) -> bool:
     return ns[:3] == [1, 2, 3]
 
 
+# A table can carry its own notes under a "Notes" line, numbered from 1 and
+# called from its cells: Sticky Power's Table 5.1 sets ten of them after its
+# "Source:" line. That head opens no notes section, but counted as one it
+# told the build the book's numbered calls were endnotes, the footnote pass
+# was refused its numbers, no section was found to bind them to, and none of
+# the book's two hundred footnotes was linked. A head with nothing between
+# it and a table's end but a line or two of source belongs to the table.
+_TABLE_TAIL = re.compile(
+    r"</table>\s*(?:</div>\s*)?(?:<p\b[^>]*>(?:(?!</?(?:p|h\d|table)\b).){0,600}</p>\s*){0,2}$",
+    re.S | re.I)
+
+
+def _under_a_table(body: str, pos: int) -> bool:
+    return bool(_TABLE_TAIL.search(body[:pos]))
+
+
 def notes_head_on(bodies: list[str], page: int, pattern=None):
     """The first NOTES head on this page that notes follow, or None."""
     for m in (pattern or NOTES_HEAD).finditer(bodies[page]):
+        if _under_a_table(bodies[page], m.start()):
+            continue
         if _notes_follow(bodies, page, m.end()):
             return m
     if pattern is None:
         for m in PARA_NOTES_HEAD.finditer(bodies[page]):
+            if _under_a_table(bodies[page], m.start()):
+                continue
             if _counts_from_one(bodies, page, m.end()):
                 return m
     return None
