@@ -117,6 +117,35 @@ _HEAD_FORMS = [re.compile(x, re.S) for x in (
 )]
 
 
+# A table has one head. The recogniser can give it two: Tasks, Skills, and
+# Institutions' Table 7.2 came back as <thead>Panel A…</thead><tbody>…</tbody>
+# <thead>Panel B…</thead><tbody>…</tbody>, the second panel's heading read as
+# a second head. Browsers draw it, but it is not HTML, and Amazon's
+# converter refused the table and with it the whole book's reflowable
+# layout: the Kindle copy came back as fixed pages, like a PDF. A head after
+# the first is rows of the body; its cells stay header cells.
+_INNER_TABLE = re.compile(r"<table\b(?:(?!<table\b).)*?</table>", re.S)
+
+
+def one_table_head(body: str) -> str:
+    def mend(m):
+        table = m.group(0)
+        if table.count("<thead") < 2:
+            return table
+        parts = re.split(r"(<thead\b[^>]*>|</thead>)", table)
+        seen, out = 0, []
+        for part in parts:
+            if part.startswith("<thead"):
+                seen += 1
+                out.append(part if seen == 1 else "<tbody>")
+            elif part == "</thead>":
+                out.append(part if seen == 1 else "</tbody>")
+            else:
+                out.append(part)
+        return "".join(out)
+    return _INNER_TABLE.sub(mend, body) if "<thead" in body else body
+
+
 def normalize_entry_heads(body: str) -> str:
     """
     One look for every entry head, whatever the recogniser made of it.
@@ -562,9 +591,9 @@ def build_epub(
     # textbooks went back to the recogniser's letters on the first shelf
     # run of this rule. A flat "Y1" with the right figure is the better of
     # the two.
-    bodies = [normalize_entry_heads(normalize_math(
+    bodies = [one_table_head(normalize_entry_heads(normalize_math(
         b, scripts=not (i < len(page_paths)
-                        and os.path.exists(page_paths[i] + ".native"))))
+                        and os.path.exists(page_paths[i] + ".native")))))
         for i, b in enumerate(bodies)]
     n_promoted = normalize_note_heads(bodies)
     _carry_pages("math and note heads")
