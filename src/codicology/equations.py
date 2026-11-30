@@ -180,38 +180,77 @@ PANDOC_ENV = "CODICOLOGY_PANDOC"
 _SEPARATOR = "CODICOLOGYEQUATIONSEPARATOR"
 
 
+# Homebrew's pandoc before whatever PATH finds first. A Calibre-launched
+# build sees only the Homebrew directories, while a terminal's PATH can put
+# another pandoc ahead of them: anaconda ships one (2.2.3 here, from 2018),
+# and the shelf was built with it while the plugin found none at all. The
+# same book should get the same equations wherever it is built.
+_PREFERRED_PANDOC = ("/opt/homebrew/bin/pandoc", "/usr/local/bin/pandoc")
+
+
 def _pandoc() -> "str | None":
     import shutil
     said = os.environ.get(PANDOC_ENV)
     if said:
         return said if os.access(said, os.X_OK) else None
+    for path in _PREFERRED_PANDOC:
+        if os.path.isfile(path) and os.access(path, os.X_OK):
+            return path
     return shutil.which("pandoc")
 
 
 def _mathml_from_pandoc(texs: "list[str]") -> "list[str | None]":
     """Each TeX equation as the inside of a MathML <math> element, or None
-    where pandoc is not there or could not parse it. One pandoc for all."""
+    where pandoc is not there or could not parse it. One pandoc for all,
+    where all of them can be told apart in what it gives back."""
     exe = _pandoc()
     if not exe or not texs:
         return [None] * len(texs)
+    return _in_batches(exe, list(texs))
+
+
+# A misread equation can run into the next. Pandoc 3 reads TeX until its
+# braces balance, so "\text{ cost of basket" with its brace never closed ran
+# on through the separator and the equation after it; Principles of
+# Macroeconomics came back five separators short, nothing could be paired,
+# and 103 equations that pandoc 2 had set as MathML went out as text. A
+# batch that does not come back in as many parts as went in is halved, down
+# to the single equation, which costs only itself.
+def _in_batches(exe: str, texs: "list[str]") -> "list[str | None]":
+    out = _one_pandoc(exe, texs)
+    if out is not None:
+        return out
+    if len(texs) == 1:
+        return [None]
+    mid = len(texs) // 2
+    return _in_batches(exe, texs[:mid]) + _in_batches(exe, texs[mid:])
+
+
+def _one_pandoc(exe: str, texs: "list[str]") -> "list[str | None] | None":
+    """The equations through one pandoc, or None where its answer cannot be
+    divided among them (it failed, or a separator was swallowed)."""
     import subprocess
     # A bare $ is money ("AE = $300 + 0.8Y") to the recogniser and the end
     # of the equation to pandoc, which then gives up on it: 35 of the 57
     # equations it could not parse on the shelf. As \$ it is a dollar sign.
+    # A bare % is the same: a percentage to the recogniser ("=0.06=6%") and
+    # a comment to TeX, after which pandoc 3 has the rest of the equation as
+    # a comment too and gives it up. As \% it is a percent sign.
     doc = f"\n\n{_SEPARATOR}\n\n".join(
-        "$$" + re.sub(r"(?<!\\)\$", r"\\$", re.sub(r"\s+", " ", t).strip())
+        "$$" + re.sub(r"(?<!\\)([$%])", r"\\\1",
+                      re.sub(r"\s+", " ", t).strip())
         + "$$" for t in texs)
     try:
         done = subprocess.run([exe, "-f", "markdown", "-t", "html5",
                                "--mathml"], input=doc, capture_output=True,
                               text=True, timeout=300)
     except (OSError, subprocess.SubprocessError):
-        return [None] * len(texs)
+        return None
     if done.returncode != 0:
-        return [None] * len(texs)
+        return None
     parts = re.split(rf"<p>\s*{_SEPARATOR}\s*</p>", done.stdout)
     if len(parts) != len(texs):
-        return [None] * len(texs)       # never pair one with another's
+        return None                     # never pair one with another's
     out = []
     for part in parts:
         m = re.search(r"<math\b[^>]*>\s*<semantics>(.*?)"

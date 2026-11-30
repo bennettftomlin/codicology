@@ -26,7 +26,8 @@ def test_an_equation_becomes_mathml(monkeypatch):
     m = re.search(r"<math\b[^>]*>.*?</math>", bodies[0], re.S).group(0)
     assert m.startswith('<math xmlns="http://www.w3.org/1998/Math/MathML" display="block" '
                         'alttext="(Δ Q / Q)/(Δ P / P) = -1.5">')
-    assert "<mfrac>" in m and "<mi>Δ</mi>" in m
+    # pandoc 3 sets a capital Greek letter upright, as TeX prints it
+    assert "<mfrac>" in m and re.search(r"<mi(?: mathvariant=\"normal\")?>Δ</mi>", m)
     # pandoc's TeX annotation is not kept: every check counts a page's words
     assert "annotation" not in m and "frac" not in re.sub(r"<[^>]+>", " ", m)
     assert bodies[0].startswith("<p>The elasticity is</p>") and bodies[0].endswith("<p>which is elastic.</p>")
@@ -107,3 +108,46 @@ def test_a_dollar_sign_is_money_and_not_the_end_of_the_equation():
     bodies = [_page("AE = $1,400 + 0.8($6,000) = $6,200"), _page(r"\text{Real wage} = \$5 / 1.630")]
     assert P.write_display_math(bodies) == {"mathml": 2, "text": 0}
     assert "<mi>$</mi>" in bodies[0] and "6,200" in bodies[0]
+
+
+def test_homebrews_pandoc_comes_before_the_one_path_finds_first(monkeypatch, tmp_path):
+    # A terminal's PATH may find another pandoc first (anaconda's); a
+    # Calibre-launched build sees only Homebrew's. Both should use the same.
+    brew, other = tmp_path / "brew" / "pandoc", tmp_path / "conda" / "pandoc"
+    for exe in (brew, other):
+        exe.parent.mkdir()
+        exe.write_text("#!/bin/sh\n")
+        exe.chmod(0o755)
+    monkeypatch.delenv(P.PANDOC_ENV, raising=False)
+    monkeypatch.setenv("PATH", str(other.parent))
+    from codicology import equations as E
+    monkeypatch.setattr(E, "_PREFERRED_PANDOC", (str(brew),))
+    assert E._pandoc() == str(brew)
+    monkeypatch.setattr(E, "_PREFERRED_PANDOC", (str(tmp_path / "none"),))
+    assert E._pandoc() == str(other)
+    monkeypatch.setenv(P.PANDOC_ENV, str(other))
+    monkeypatch.setattr(E, "_PREFERRED_PANDOC", (str(brew),))
+    assert E._pandoc() == str(other)
+
+
+@needs_pandoc
+def test_an_equation_whose_brace_never_closes_costs_only_itself():
+    # Principles of Macroeconomics: pandoc 3 read on from an unclosed \text{
+    # through the separator, and every equation of the book went out as text.
+    texs = [r"\frac{a}{b}",
+            r"CPI = \frac{\text{current cost of basket}}{1982-1984 \text{ cost of basket",
+            r"\text{Implicit price deflator} = \frac{\text{nominal GDP}}{\text{real GDP}}",
+            r"x^2 + y^2"]
+    made = P._mathml_from_pandoc(texs)
+    assert len(made) == 4
+    assert made[0] and "<mfrac>" in made[0]
+    assert made[2] and "<mfrac>" in made[2] and "nominal GDP" in made[2]
+    assert made[3] and "<msup>" in made[3]
+
+
+@needs_pandoc
+def test_a_bare_percent_is_a_percent_sign_not_a_comment():
+    made = P._mathml_from_pandoc(["Inflation rate=(2.073-2.016)/2.016=0.028=2.8%",
+                                  r"50\% off"])
+    assert made[0] and "%" in made[0] and "2.8" in made[0]
+    assert made[1] and made[1].count("%") == 1
