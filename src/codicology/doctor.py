@@ -1,17 +1,6 @@
-"""codicology doctor — can this environment actually run a build?
-
-Quick mode answers in under a second, from facts that can be checked
-without loading anything heavy: binaries, package versions, tesseract's
-languages. --full also OCRs one synthetic page through the real backend,
-because the expensive failure cannot be caught any other way: surya 0.2x
-imports cleanly without the llama-server it delegates to, and fails on the
-first real page of the first real book. An import check is insufficient by
-construction.
-
---json prints a single JSON object on stdout for a program driving this
-pipeline (the Calibre plugin does). Exit status is 0 only when a build
-could run honestly — which includes the witness: tesseract is required,
-for the same reasons convert refuses to start without it.
+"""codicology doctor: can this environment actually run a build? --full also
+OCRs one synthetic page, since surya imports cleanly without its
+llama-server. Exit 0 only when a build could run, tesseract included.
 """
 import importlib.metadata
 import importlib.util
@@ -28,12 +17,9 @@ from . import __version__
 PACKAGES = ("surya-ocr", "torch", "numpy", "Pillow",
             "pymupdf", "pypdfium2", "ebooklib", "img2pdf", "lxml")
 
-# OpenCV is asked for by what imports, not by what pip lists. Every one of
-# its wheels unpacks into the same cv2 directory, so two of them installed
-# together leave whichever pip wrote last, and `pip check` is satisfied with
-# both. This project used to ask for opencv-python while Surya pins
-# opencv-python-headless==4.11.0.86: both were installed, every book was
-# read on OpenCV 5.0.0, and nothing said so.
+# OpenCV is judged by what imports, not what pip lists: every wheel unpacks
+# into the same cv2 directory, so with two installed the last written wins
+# and `pip check` does not notice.
 OPENCV_WHEELS = ("opencv-python-headless", "opencv-python",
                  "opencv-contrib-python-headless", "opencv-contrib-python")
 
@@ -73,8 +59,7 @@ def _surya_opencv_pin():
 
 
 def _opencv():
-    """The OpenCV that `import cv2` would load, read from the version file
-    its wheel ships rather than by loading it."""
+    """The OpenCV that `import cv2` would load, read without loading it."""
     info = {"wheels": {w: v for w in OPENCV_WHEELS
                        if (v := _pkg_version(w))},
             "surya_pins": _surya_opencv_pin()}
@@ -118,14 +103,12 @@ def _opencv_warning(cv):
     return f"{said} — {fix}"
 
 
-# What the page rectifier needs (the `geometry` extra). Only photographed
-# and filmed pages go through it; a build from a PDF never does.
+# The page rectifier's packages (the `geometry` extra); PDFs never use it.
 RECTIFIER_PACKAGES = ("transformers", "torch", "safetensors", "scikit-image")
 
 
 def _rectifier():
-    """Whether the rectifier's packages are installed. Not whether it runs:
-    that means loading the model, and fetching it the first time."""
+    """Whether the rectifier's packages are installed, not whether it runs."""
     missing = [p for p in RECTIFIER_PACKAGES if not _pkg_version(p)]
     return {"present": not missing, "missing": missing}
 
@@ -149,10 +132,8 @@ def _tesseract():
 
 
 def _vision():
-    """Apple Vision is the adjudication ladder's optional fourth rung —
-    macOS only, graceful everywhere else. Absent, books build identically
-    and review sheets simply carry more open abstains; this line exists
-    so a fat sheet on another platform explains itself."""
+    """Apple Vision, adjudication's optional macOS-only rung. Absent, review
+    sheets carry more open abstains."""
     try:
         import Vision  # noqa: F401
         return {"present": True}
@@ -161,10 +142,7 @@ def _vision():
 
 
 def _second_reader():
-    """The second reader is optional and is not part of this package: a
-    model of another family, asked about the tables and equations the
-    first reader gets wrong and about words the witnesses could not settle
-    (second.py). Absent, books build as they always have."""
+    """The optional second reader (second.py), not part of this package."""
     from . import second
     files = second.model_files()
     return {"present": files is not None and second.server_binary() is not None,
@@ -173,9 +151,7 @@ def _second_reader():
 
 
 def _third_reader():
-    """The third reader votes on a scan's equations where the first two
-    differ (third.py). It is asked only with the second reader, and like it
-    is optional and not part of this package."""
+    """The optional third reader (third.py), asked only with the second."""
     from . import second, third
     files = third.model_files()
     return {"present": files is not None and second.server_binary() is not None,
@@ -184,8 +160,7 @@ def _third_reader():
 
 
 def _pandoc():
-    """pandoc writes a book's display equations as MathML. Optional: absent,
-    they are set as their plain text (pipeline.write_display_math)."""
+    """pandoc, optional: writes display equations as MathML."""
     from .pipeline import _pandoc as find
     path = find()
     return {"present": path is not None, "path": path}
@@ -210,8 +185,8 @@ def _nvidia():
 
 
 def surya_needs_server(version) -> bool:
-    """v0.20.0 rewrote surya around an external inference server —
-    llama.cpp on CPU and Apple Silicon, vllm on NVIDIA."""
+    """surya from v0.20.0 needs an external inference server (llama.cpp on
+    CPU and Apple Silicon, vllm on NVIDIA)."""
     if not version:
         return False
     try:
@@ -313,7 +288,7 @@ def _torch_devices():
 
 def smoke(ocr, langs):
     """Read one synthetic page through the real backend and report what
-    actually answered. This is the check imports cannot perform."""
+    answered."""
     import time
     from .pipeline import load_backend
     t0 = time.time()
@@ -355,12 +330,8 @@ def smoke(ocr, langs):
 
 def layout_smoke():
     """Ask surya's layout step, guided, for the boxes on the test page.
-
-    The page read above never exercises it: layout only runs when a
-    full-page read fails, so a layout step the server refuses goes unseen
-    until a hard page needs it — and that page then ships blank. It went
-    unseen for two months that way (llama.cpp could not compile the
-    schema's `\\d`; see pipeline.llamacpp_safe_schemas)."""
+    The page read never exercises it (layout is only the fallback), so a
+    refused layout step would otherwise go unseen until a page ships blank."""
     try:
         from surya.layout import LayoutPredictor
         from .pipeline import llamacpp_safe_schemas

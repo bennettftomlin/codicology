@@ -1,8 +1,7 @@
-"""A PDF's pages as the images the recogniser reads: a scan's own picture
-taken out as it is stored where it is the page, anything else rendered,
-each with its sidecars (its text layer, whether it is born-digital, where
-it came from); rendered across worker processes for a long book; and a
-page that a book scanned two to a sheet prints sideways, noted for turning.
+"""A PDF's pages as the images the recogniser reads: a scan's stored picture
+taken out where it is the page, anything else rendered, each with sidecars
+(text layer, born-digital mark, source); rendered in worker processes for a
+long book; sideways pages of two-to-a-sheet scans noted for turning.
 """
 from __future__ import annotations
 
@@ -20,13 +19,8 @@ from .pdf_frame import native_orientation
 
 
 def _union_fraction(boxes: list, pw: float, ph: float) -> float:
-    """How much of the page the given rectangles cover between them.
-
-    Overlap counts once, so two halves of a tiled scan come to the whole
-    page rather than to twice it. Coordinate compression rather than a
-    sweep line: a page carries a handful of images, so the grid is tiny and
-    the code can be read for correctness at a glance.
-    """
+    """How much of the page the rectangles cover between them, overlap
+    counted once."""
     area = max(1e-6, pw * ph)
     if not boxes:
         return 0.0
@@ -38,8 +32,7 @@ def _union_fraction(boxes: list, pw: float, ph: float) -> float:
             cx, cy = (xs[i] + xs[i + 1]) / 2, (ys[j] + ys[j + 1]) / 2
             if any(b[0] <= cx <= b[2] and b[1] <= cy <= b[3] for b in boxes):
                 covered += (xs[i + 1] - xs[i]) * (ys[j + 1] - ys[j])
-    # An image may be placed hanging over the page edge; the page cannot be
-    # more than covered.
+    # An image may hang over the page edge.
     return min(1.0, covered / area)
 
 
@@ -47,15 +40,8 @@ PAGE_PICTURE_MIN = 0.5      # of its page, for a picture to be the page
 
 
 def _is_picture_of_itself(page) -> bool:
-    """
-    Whether everything this page prints sits inside a picture on it.
-
-    A scanned page is a photograph of a page: its words are pixels, and any
-    text the PDF carries is a recogniser's layer laid over them. A typeset
-    page that holds a plate prints something beside it in type — a caption,
-    a folio, a running head — and that is the difference this looks for:
-    a picture over at least half the page, and no text or line anywhere
-    off the pictures.
+    """Whether everything this page prints sits inside a picture covering at
+    least half of it: a scan, not a typeset page with a plate and caption.
     """
     import pypdfium2 as pdfium
     try:
@@ -83,24 +69,12 @@ def _is_picture_of_itself(page) -> bool:
 
 
 def _scanned_pages(doc) -> set:
-    """
-    The pages of a scanned book that are pictures of themselves.
+    """The pages that are pictures of themselves, counted only where they are
+    most of the book (a typeset book's cover is one too).
 
-    One such page proves nothing — a typeset book's cover is a picture and
-    nothing else too. A book of them is a scan, and the shelf divides
-    cleanly on it: of 151 books, 115 have such a page on under 2% of their
-    pages or not at all, one picture book on 9%, and the 35 scans on 82% or
-    more. So the pages count only where they are most of the book.
-
-    It matters where the scan does not fill its page. Google Books crops
-    each page image to the type area and sets it inside the margins, at
-    0.72 of the page; another scan sits at 0.7 to 0.8 beside a library's
-    stamp. Neither is "a picture of the whole page", so both were handled
-    as typeset pages holding an illustration: the history of Lloyd's
-    shipped with the scan of every one of its 438 pages inserted above that
-    page's text as artwork the layout had missed, 130MB of it, and
-    Confusion de Confusiones had its scanner's text layer trusted as the
-    publisher's own.
+    A scan need not fill its page: one set inside its margins is still a
+    scan, and treating its pages as typeset inserts the scan as artwork and
+    trusts its OCR layer as the publisher's text.
     """
     found = {i for i, page in enumerate(doc) if _is_picture_of_itself(page)}
     return found if 2 * len(found) > len(doc) else set()
@@ -119,20 +93,12 @@ def _scans_are_spreads(doc, scanned: set) -> bool:
     return bool(scanned) and 2 * wide > len(scanned)
 
 
-# Pages are rendered in worker processes once a book is long enough to repay
-# starting them. A warm rebuild of Kill or Get Killed (440 pages, every page
-# already read) spent 126 of its 202 seconds here, one page at a time, on a
-# machine with ten cores: 107 of them in the PNG encoder. Each worker opens
-# the PDF for itself, because pdfium is not safe to share, and writes the
-# same files the one-at-a-time loop writes, byte for byte. On five books
-# (1,862 pages) loading went from 545 seconds to 81 with every file
-# identical; naming pages for their pixels (see page_key) then took the
-# slow encoder out of what was left.
+# Pages are rendered in worker processes for a long book. Each worker opens
+# the PDF itself (pdfium is not safe to share) and writes byte-identical files.
 #
-# The workers are plain subprocesses handed their pages on stdin, not a
-# multiprocessing pool. A pool's workers begin by importing the caller's
-# main module again, and a script that calls this without a __main__ guard
-# would be run a second time in each of them.
+# Plain subprocesses fed on stdin, not a multiprocessing pool: a pool
+# re-imports the caller's main module, re-running a script with no
+# __main__ guard.
 PDF_POOL_MIN_PAGES = 24
 
 
@@ -148,39 +114,17 @@ _PDF_WORKER = (
     "json.dump(_load_pdf_share(json.load(sys.stdin)), sys.stdout)")
 
 
-# A scanned page printed sideways is read sideways. The ST 31-91B medical
-# handbook is scanned two pages to a sheet, and on two sheets a page is
-# drawings captioned in type that runs down the page: how to wrap dry
-# goods, fold gauze, make cotton balls. The recogniser read those captions
-# in a different order every time it was asked, dropping a heading one
-# time and a measurement the next, and no reading could be kept. Upright,
-# the page reads as a page.
+# A scanned page printed sideways is read unreliably, so it is turned upright.
+# Which way is up is tesseract's `--psm 0`; without tesseract nothing turns.
+# Only a quarter turn either way, and only at TURN_MIN_CONFIDENCE.
 #
-# Which way is up is tesseract's orientation check (`--psm 0`); tesseract
-# is already what the adjudicator reads with, and without it nothing is
-# turned. It says how far to turn the picture clockwise and how sure it
-# is. Only a quarter turn either way is taken, and only where it is sure:
-# TURN_MIN_CONFIDENCE.
+# Only the body is turned: the running head and folio are printed upright and
+# must stay so to be recognised as furniture. The page is read first as it
+# lies, its furniture cut out and set back upright above and below, and the
+# rest turned (turn_sideways_bodies).
 #
-# What is turned is the page's body, not the page. Its running head and
-# its page number are printed upright above and below the turned type, and
-# the first reading of the page knows them for what they are; turned with
-# the body they were read as neither. The medical handbook's appendices are
-# known by the letters of their page numbers (F-4, G-1), and with three of
-# those lying on their side its chapters could no longer be told, its
-# contents came out as every heading in the book, and two page numbers sat
-# in the text as words. So the page is read first as it lies, the blocks
-# that reading calls furniture are cut out and set back upright above and
-# below, and only what is left is turned (turn_sideways_bodies).
-#
-# A sheet of two pages is turned a page at a time, the left page set above
-# the right: turned whole, the right-hand page would come out on top and
-# be read first. A single page set on its side is left as it lies. The
-# check was put to all 10,616 scanned pages on the shelf, and outside the
-# medical handbook it found four: a register and a table in the history of
-# Lloyd's, a chart in KGB, a plate in Kill or Get Killed. Each was already
-# read well as it lay. Nothing else on the shelf was called sideways with
-# any confidence at all.
+# A two-page sheet is turned a page at a time, left page above right, so the
+# left is read first. A single sideways page is left as it lies.
 TURN_MIN_CONFIDENCE = 5.0
 
 
@@ -317,11 +261,9 @@ def _body_turned(im: "Image.Image", turns: "list[int]",
     return sheet
 
 
-# What the check said of each scanned page, kept beside the book's reading
-# cache under the page's name: the check costs a second or more a page,
-# every page of a scan is asked, and the answer for a picture never
-# changes. What is kept is what tesseract said, not what was done with it,
-# so a change of TURN_MIN_CONFIDENCE needs no page checked again.
+# What the check said of each scanned page, cached under the page's name. The
+# raw answer is kept, not the decision, so TURN_MIN_CONFIDENCE can change
+# without rechecking.
 TURNS_SUFFIX = ".turns.json"
 
 
@@ -350,10 +292,9 @@ def save_turns(path: "str | None", pages: dict) -> None:
 
 def _note_sideways(out: str, spread: bool,
                    remembered: "dict | None") -> "dict | None":
-    """Whether a scanned page's sheet has a page printed sideways: how far to
-    turn each, or None. What the check said is left beside the image
-    (.turn.json) for the caller to remember. Nothing is turned here: that
-    waits for the page's first reading (turn_sideways_bodies)."""
+    """How far to turn each page of a scanned sheet, or None. What the check
+    said is left beside the image (.turn.json); nothing is turned here, that
+    waits for the first reading (turn_sideways_bodies)."""
     try:
         name = page_key(out)
         said = dict((remembered or {}).get(name) or {})
@@ -384,47 +325,29 @@ def _load_pdf_page(doc, i: int, pdf_path: str, pages_dir: str,
     out: str | None = None
     extracted = False
     if len(images) == 1:
-        # The shortcut is only honest when the one image IS the page — the
-        # shape this script's own output has. A born-digital page holding a
-        # single small illustration also has exactly one image object, and
-        # taking the shortcut there discards every word of the page's
-        # vector text and keeps the illustration as "the page": a field
-        # manual lost forty-seven pages of procedure prose to it, silently,
-        # while its picture-free pages came through perfectly.
+        # The shortcut is only right when the one image is the page; a
+        # born-digital page with one illustration would lose its vector text.
         try:
-            # The image's size as the PDF records it. get_bitmap() gave the
-            # same two numbers by decoding the whole image to count them:
-            # 8.0 ms a page against 0.005.
+            # The size as recorded; get_bitmap() decodes the whole image.
             bm_w, bm_h = images[0].get_px_size()
             pw, ph = page.get_size()
             covers = (bm_w * bm_h) >= 0.5 * (pw / 72 * 150) * (ph / 72 * 150)
-            # …and it must cover the page, not merely a lot of it. A
-            # facsimile IS the page and measures 1.00; a photograph with
-            # a caption beside it measures 0.80-0.89, and extracting it
-            # as "the page" threw the caption away on every plate in a
-            # book. Measured across four scans and one born-digital
-            # title, nothing legitimate falls between.
+            # It must cover the page: a plate with a caption beside it
+            # covers well under 0.97, a facsimile all of it.
             bounds = images[0].get_bounds()
             placed = (((bounds[2] - bounds[0]) * (bounds[3] - bounds[1]))
                       / max(1e-6, pw * ph))
             covers = covers and placed >= 0.97
-            # A page facsimile has the page's own shape. A born-digital
-            # page can hold one LARGE figure — a chart wider than it is
-            # tall — and taking it as "the page" discards every word of
-            # vector text beside it; what surya then reads is a textless
-            # chart, and what it returned, four separate times, was an
-            # invented table. Coverage alone passed that chart; shape
-            # does not.
+            # A facsimile has the page's shape; one large wide chart on a
+            # born-digital page passes coverage but not shape.
             page_aspect = pw / max(1e-6, ph)
             img_aspect = bm_w / max(1e-6, bm_h)
             covers = covers and (
                 0.8 <= img_aspect / max(1e-6, page_aspect) <= 1.25)
         except Exception:
             covers = False
-        # A page placed by a flipping matrix must not be taken as its
-        # own bytes: the shortcut keeps the original encoding, which is
-        # its whole point, and re-encoding a turned copy would give
-        # that up. Render such a page instead — correct beats cheap.
+        # A page placed by a flipping matrix is rendered: re-encoding a
+        # turned copy would lose the original encoding, the shortcut's point.
         if covers and native_orientation(images[0]) == []:
             try:
                 images[0].extract(stem)  # keeps the original encoding
@@ -432,10 +355,9 @@ def _load_pdf_page(doc, i: int, pdf_path: str, pages_dir: str,
                 extracted = out is not None
             except Exception:
                 out = None
-            # A JPEG or JPEG 2000 comes out as the PDF's own bytes, and
-            # those are the page's name. Anything else pdfium decodes and
-            # Pillow encodes again, so it is named for its pixels like a
-            # page rendered here (see page_key).
+            # A JPEG or JPEG 2000 comes out as the PDF's own bytes, which
+            # name the page; anything else is re-encoded, so named for its
+            # pixels (see page_key).
             if out and not out.lower().endswith((".jpg", ".jpeg", ".jp2")):
                 try:
                     with Image.open(out) as im:
@@ -445,41 +367,25 @@ def _load_pdf_page(doc, i: int, pdf_path: str, pages_dir: str,
                 except Exception:
                     pass
     if out is None:
-        # A page this script did not write, or one built from several images,
-        # is safer to render whole than to pick apart.
-        # Lossless, always. This raster is what the recogniser reads and
-        # what a figure falls back to when it cannot be taken from the
-        # PDF directly, so any loss here is permanent and lands hardest
-        # on photographic plates — the very pages a size-based choice
-        # would have encoded as JPEG. On text and line art PNG is also
-        # the smaller file (631KB against 1182KB on a manual page); on a
-        # plate it is larger, and that costs scratch space in a
-        # directory this run deletes when it ends.
+        # Several images, or none: render the whole page.
+        # Lossless always: this raster is what the recogniser reads and what
+        # figures fall back to, so any loss is permanent.
         out = stem + ".png"
         im = page.render(scale=300 / 72,
                          draw_annots=False).to_pil().convert("RGB")
-        # Named before it is written, from the pixels, so the encoder is
-        # free to be quick: level 1 where the name used to demand the
-        # default, a sixth of the time for a file a third larger, in a
-        # directory this run deletes.
+        # Named from the pixels before writing, so the encoder may be quick.
         with open(out + ".key", "w", encoding="ascii") as fh:
             fh.write(_pixel_key(im))
         if former_keys:
             with open(out + ".key1", "w", encoding="ascii") as fh:
                 fh.write(hashlib.sha256(_as_formerly_written(im)).hexdigest())
         im.save(out, "PNG", dpi=(300, 300), compress_level=1)
-    # A scan printed sideways is set upright before anything reads it (see
-    # TURN_MIN_CONFIDENCE). The turned picture is still the page and
-    # nothing else, as a facsimile is, but it no longer stands where the
-    # PDF draws it: nothing may be asked of the PDF by position on it.
-    # A page printed sideways is noted here and turned once it has been
-    # read as it lies (see turn_sideways_bodies).
+    # A sideways page is noted here and turned once read as it lies (see
+    # turn_sideways_bodies); after turning, nothing may be asked of the PDF
+    # by position on it.
     sideways = _note_sideways(out, spreads, turns) if (is_scan and spreads) else None
-    # The page's own text layer rides along as a sidecar. It is never used
-    # as content — this pipeline reads the ink — but it is a witness: a
-    # recognition that shares almost no vocabulary with what the page says
-    # about itself has invented something, and without the sidecar that
-    # comparison cannot be made at read time.
+    # The text layer rides along as a witness, never as content: a reading
+    # sharing almost no vocabulary with it has invented something.
     try:
         layer = page.get_textpage().get_text_bounded().strip()
     except Exception:
@@ -487,30 +393,12 @@ def _load_pdf_page(doc, i: int, pdf_path: str, pages_dir: str,
     if layer:
         with open(out + ".layer.txt", "w", encoding="utf-8") as fh:
             fh.write(layer)
-        # Born-digital, or somebody else's OCR? The distinction decides
-        # whether this layer may correct our words, restore a page we
-        # could not read, or only bear witness — and getting it wrong
-        # imports a worse reading as if it were the truth. "The page was
-        # rendered rather than extracted" is not the test: a library scan
-        # stored as two MRC layers is rendered too, and forty-three pages
-        # of one were treated as a publisher's typesetting, pulling in
-        # sixty of Google's words and filling two blank endpapers with
-        # OCR of the embossed seal. What settles it is what sits behind
-        # the text: a scan has a picture of the whole page under it, and
-        # a born-digital page does not. A photographic plate covers at
-        # most about nine tenths of its page, leaving room for the
-        # caption; a facsimile covers all of it.
-        # The union of the images, not the largest of them. "Is there a
-        # picture of the whole page behind this text" is a question about
-        # coverage, and a scan does not have to answer it with one image:
-        # stored as two tiles, or as MRC layers, its largest piece can sit
-        # well under the threshold while the page is completely covered.
-        # One book's cover does exactly that — largest 0.71, union 1.0 —
-        # and was being handed to the reconciler as a publisher's
-        # typesetting. The error is not symmetric, which is why this
-        # errs upward: calling a born-digital page a scan costs a
-        # correction we could have made, while calling a scan
-        # born-digital lets somebody else's OCR rewrite the author.
+        # Born-digital or somebody else's OCR decides whether this layer may
+        # correct our words or only bear witness. A scan has a picture of the
+        # whole page behind its text; a born-digital page does not. The
+        # union of images is measured, not the largest, since a scan may be
+        # stored as tiles or MRC layers. Errs toward scan: calling a scan
+        # born-digital lets foreign OCR rewrite the author.
         boxes = []
         for o in images:
             try:
@@ -520,17 +408,12 @@ def _load_pdf_page(doc, i: int, pdf_path: str, pages_dir: str,
             except Exception:
                 pass
         behind = _union_fraction(boxes, pw_pt, ph_pt)
-        # …nor does the picture have to reach the page's edges. A scan
-        # set inside its margins covers seven tenths of the page and is
-        # no more typeset for it; what gives it away is the book.
+        # Nor need the picture reach the edges: a scan inside its margins
+        # is caught by is_scan, judged from the whole book.
         if not extracted and behind < 0.9 and not is_scan:
             open(out + ".native", "w").close()
-    # Where this page came from. A figure cut out of the page raster is a
-    # crop of a crop — the raster already resampled the artwork, at 3.12x
-    # on one manual's line drawings, and JPEG rang every hard edge it
-    # made. With the source in hand a figure can be taken from the PDF
-    # itself instead — which needs to know when the largest picture
-    # on the page is not a figure at all but the scan of the page.
+    # Where this page came from, so a figure can be taken from the PDF
+    # itself rather than cropped from the resampled raster.
     try:
         with open(out + ".source.json", "w") as fh:
             json.dump({"pdf": os.path.abspath(pdf_path), "page": i,
@@ -574,8 +457,7 @@ def _load_pdf_pages_in_workers(pdf_path: str, pages_dir: str, n_pages: int,
     from concurrent.futures import ThreadPoolExecutor
     argv = [sys.executable, "-c", _PDF_WORKER.format(module=__name__),
             os.path.dirname(os.path.dirname(os.path.abspath(__file__)))]
-    # Dealt round, not cut into runs: a book's plates sit together, and a
-    # run of them would leave one worker with all the slow pages.
+    # Dealt round, not cut into runs: plates sit together and are slow.
     jobs = [json.dumps({"pdf": pdf_path, "dir": pages_dir,
                         "pages": list(range(k, n_pages, workers)),
                         "scanned": sorted(scanned),
@@ -607,9 +489,7 @@ def _pdf_pool_workers(n_pages: int) -> int:
     """How many processes to render with: one means stay in this one."""
     if n_pages < PDF_POOL_MIN_PAGES:
         return 1
-    # Whoever runs several builds at once says how many each may start:
-    # four builds of the shelf harness, eight workers apiece, were fifty
-    # processes on ten cores and a load average over two hundred.
+    # Lets concurrent builds limit how many workers each starts.
     most = PDF_POOL_WORKERS
     said = os.environ.get(PDF_WORKERS_ENV, "")
     if said.isdigit() and int(said) >= 1:
@@ -620,22 +500,13 @@ def _pdf_pool_workers(n_pages: int) -> int:
 def load_pages_from_pdf(pdf_path: str, pages_dir: str,
                         former_keys: bool = False,
                         turns_path: "str | None" = None) -> list[str]:
-    """
-    Take the page images straight back out of a PDF this script wrote earlier.
+    """Take the page images back out of a PDF this script wrote earlier,
+    extracting the embedded image rather than re-encoding it.
 
-    Re-reading the video costs the better part of an hour before OCR can even
-    start, which makes iterating on OCR settings painful for no reason: the pages
-    were already chosen and cropped. Pulling the embedded JPEG out rather than
-    re-rendering the page hands OCR the original image instead of a re-encode.
-
-    `former_keys` also leaves, beside each rendered page, the name its
-    reading had in a cache written before pages were named for their pixels
-    (see page_key). It costs the encoding that naming used to cost, so it is
-    asked for only when such a cache is about to be read.
-
-    A scanned page printed sideways is turned upright (see
-    TURN_MIN_CONFIDENCE); `turns_path` is where what the check said of each
-    page is remembered (see TURNS_SUFFIX).
+    `former_keys` also leaves each rendered page's name under the old cache
+    keying (see page_key); it is slower, so asked for only when needed.
+    `turns_path` is where the sideways check's answers are kept (see
+    TURNS_SUFFIX).
     """
     try:
         import pypdfium2 as pdfium

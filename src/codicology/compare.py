@@ -1,18 +1,8 @@
 """Compare a built EPUB's OCR text against the source PDF's embedded text
-layer, page by page.
+layer, page by page: split hyphens repaired, word disagreements paired by
+edit distance, and pages where ours is empty but the layer has text.
 
-The embedded layer is whatever the file carries: a scanner's OCR on a library
-scan, or the publisher's own typesetting on a born-digital PDF. The second is
-authoritative and the comparison becomes an accuracy audit of our side; the
-first is just another reading, and disagreements have to be adjudicated.
-
-Usage: codicology compare book.epub source.pdf
-
-The output separates what always differs harmlessly (the embedded layer
-leaves line-break hyphens split; photos contribute noise tokens) from what
-deserves a look: head-to-head word disagreements paired by edit distance,
-and pages where our side is empty while the layer holds real text — the
-latter being where pipeline improvements hide."""
+Usage: codicology compare book.epub source.pdf"""
 import re
 import sys
 import unicodedata
@@ -24,10 +14,8 @@ import pypdfium2 as pdfium
 from . import binding
 
 WORD = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿŒœ][A-Za-zÀ-ÖØ-öø-ÿŒœ'-]*")
-# Two systems can render the same printed mark differently — a publisher's
-# layer sets a typographic apostrophe, the OCR reports the ASCII one — and
-# comparing them raw turns every possessive in the book into a fake
-# disagreement. Fold the variants together before either side is tokenized.
+# Fold typographic variants (curly vs ASCII apostrophe) before tokenizing,
+# or every possessive is a fake disagreement.
 PUNCT_FOLD = str.maketrans({
     "\u2019": "'", "\u2018": "'", "\u02bc": "'", "\u00b4": "'",
     "\u2013": "-", "\u2014": "-", "\u2010": "-", "\u2011": "-",
@@ -43,10 +31,6 @@ def words(s):
 def epub_pages(path):
     """page index -> (body words, caption words) with markup stripped."""
     out = {}
-    # One reading of the book's pages for verify, adjudicate and this:
-    # binding.page_bodies, which takes a book written a file to a page or
-    # bound into chapters, and decodes with 'replace' so that one
-    # malformed byte costs a page's words and not the whole audit (R3).
     for i, t in binding.page_bodies(path).items():
         caps = " ".join(re.findall(r"<figcaption[^>]*>(.*?)</figcaption>",
                                    t, flags=re.S))
@@ -93,9 +77,8 @@ def main(pdf_path, epub_path):
         if not ow and len(gw) >= 5:
             empty_ours.append((i, len(gw), " ".join(gw[:10])))
 
-        # hyphenation repair: an ours-only word assembled from two
-        # layer-only fragments ("ante"+"dating") is the layer splitting,
-        # not a disagreement
+        # an ours-only word made of two layer-only fragments is the layer
+        # splitting a hyphenated word, not a disagreement
         for w in list(only_o):
             hits = 0
             for cut in range(2, len(w) - 1):
@@ -112,8 +95,7 @@ def main(pdf_path, epub_path):
         only_g = +only_g
         only_o = +only_o
 
-        # head-to-head: leftover tokens two edits apart are the same printed
-        # word read differently by the two systems — worth adjudicating
+        # leftovers two edits apart are the same word read two ways
         gl = sorted(only_g.elements())
         for w in sorted(only_o.elements()):
             hit = next((g for g in gl if len(g) > 3 and edit1or2(w, g)), None)

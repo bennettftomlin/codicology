@@ -1,7 +1,5 @@
-"""The pages to look at before a book ships: a page read twice (a turn
-caught mid-way, a duplicate of its neighbour), a page that looks like a
-hand or holds too little, and the review sheet that shows each beside
-what was read from it.
+"""The pages to look at before a book ships: duplicates, page turns caught
+mid-way, hands and sparse pages, and the review sheet that shows each.
 """
 from __future__ import annotations
 
@@ -16,32 +14,24 @@ from typing import NamedTuple
 from .capture import _skin_mask
 
 
-# Duplicate detection, on OCR'd text. Five-word runs are long enough that two
-# different pages of prose share almost none, and Jaccard stays high across the
-# word or two an OCR pass gets wrong between two shots of the same page.
+# Duplicate detection on OCR'd text: five-word runs are long enough that two
+# pages of prose share almost none.
 SHINGLE_WORDS = 5
 
 
-# Checked against the printed page numbers across a whole book: every drop was a
-# true repeat, and the repeats scored 0.80 to 0.996 — far enough above this that
-# the margin is real rather than lucky. Beware of tuning this against page
-# numbers alone: OCR misreads a running head often enough that a kept page can
-# look like it is missing when only its header was garbled.
+# Do not tune this against printed page numbers alone: OCR misreads a running
+# head often enough that a kept page can look missing.
 DUPE_SIMILARITY = 0.55
 
 
+# Wide enough for a spread re-shot several times, whose copies sit far apart.
 DUPE_WINDOW = 10
 
 
 MIN_SHINGLES = 12
 
 
-# How far back to look for a repeat. A spread re-shot three or four times puts
-# its copies further apart than the two pages a single re-take would, so a window
-# of 6 let a genuine duplicate through at a distance of 8.
 # Scores between this and DUPE_SIMILARITY are close enough to be worth a look.
-# Measured over a book, almost nothing lands here - which is the point: a
-# borderline verdict is rare, so reviewing them costs a glance.
 DUPE_BORDERLINE = 0.35
 
 
@@ -63,24 +53,16 @@ class PageVerdict(NamedTuple):
     status: str          # kept | duplicate | unjudged | borderline
     match: int | None    # the page it was measured against
     score: float         # shared passages over the SMALLER page's
-    # Shared passages over the LARGER page's: how much each page is of the
-    # other, not only how much of one the other holds. A page quoted whole on
-    # a longer one scores 1.0 above and little here.
+    # Shared passages over the LARGER page's: a page quoted whole on a longer
+    # one scores 1.0 above and little here.
     alike: float = 0.0
 
 
 def review_pages(texts: list[str], window: int = DUPE_WINDOW) -> list[PageVerdict]:
-    """
-    Judge every page, recording the reasoning rather than only the conclusion.
+    """Judge every page, recording the evidence as well as the verdict.
 
-    Two of these verdicts deserve a second look and the numbers say which. Across
-    a whole book the scores pile up at the ends — near zero for a page unlike
-    anything before it, above 0.8 for a page shot twice — and the middle is all
-    but empty, so a *borderline* score is rare and genuinely close. Far more
-    common is *unjudged*: a page holding too few words to compare at all, which
-    is what a hand across the paper leaves behind. Those are invisible to this
-    pass and obvious to a reader, so they are worth surfacing, not silently
-    keeping.
+    'unjudged' is a page with too few words to compare, often what a hand
+    across the paper leaves behind; it is surfaced, not silently kept.
     """
     fingerprints = [_shingles(t) for t in texts]
     verdicts: dict[int, PageVerdict] = {}
@@ -136,72 +118,45 @@ class PageFlag(NamedTuple):
     action: str
 
 
-# A hand over the page reads this much skin across the text body. Measured on
-# this footage: a clear page sits under 0.03 and a page with fingers across the
-# column reaches 0.10-0.23. The threshold sits above the clear pages and below
-# anything that actually obscures words.
+# Share of the text body reading as skin when a hand is over the page.
 FLAG_HAND = 0.06
 
 
-# A page holding this fraction of its neighbours' word count has almost
-# certainly lost text to an occlusion or a bad crop, rather than simply being a
-# short page — chapter ends run short but not this short.
+# A page with this fraction of its neighbours' word count has likely lost text.
 FLAG_SPARSE = 0.35
 
 
-# How far a page's shape may sit from the book's own median before it reads as
-# a frame that was never cropped to the page at all.
+# How far a page's shape may sit from the book's median before it reads as
+# an uncropped frame.
 FLAG_ASPECT = 0.35
 
 
-# How much shorter than its neighbours a page must read before it is even
-# considered a fragment rather than a page.
 TURN_SHORTER = 0.5
 
 
-# and how much of the little it does say must already appear on a page nearby.
-# High deliberately: this is the test that makes discarding safe, because a
-# fragment whose every phrase is already in the book costs nothing to lose.
+# Share of a short page's words that must already be on a page nearby. High:
+# this is what makes discarding it safe.
 TURN_CONTAINED = 0.7
 
 
-# How far away to look for the page it repeats. A leaf caught in flight shows
-# the page immediately beside it and no other, so this stays tight. Widening it
-# starts eating real pages: at four, the title page was condemned because a
-# preface several leaves later happens to name both authors, and matching on
-# characters means short common words turn up in any long text.
+# A leaf caught in flight shows only the page beside it. Wider windows condemn
+# real pages, since short words turn up in any long text.
 TURN_WINDOW = 2
 
 
 def find_page_turns(page_paths: list[str], texts: list[str] | None = None
                     ) -> list[tuple[int, str]]:
-    """
-    Captures that caught a leaf in flight rather than a page at rest.
+    """Captures that caught a leaf in flight rather than a page at rest.
 
-    Identified by what they say, not by how they look. Three image measures were
-    tried first and all three failed on a known fragment from this book — a page
-    eighty percent hidden behind the next leaf, whose few visible characters were
-    cut off mid-word. It reads as perfectly ordinary: the covering leaf's edge and
-    the desk behind it put its dark-pixel count *above* the book's median, its
-    proportions are those of any page, and that same leaf edge spreads its
-    apparent text across the full width. Meanwhile the genuinely low-ink pages
-    were the title page and the chapter openings — the ones it would be worst to
-    lose. Geometry cannot tell a covered page from an uncovered one.
-
-    What is decisive is that a fragment repeats a page that is already in the
-    book. So a capture is called a turn only when it says much less than the
-    pages around it *and* nearly everything it does say is already on a page
-    close by. That pairing is what makes discarding it safe: not a judgement that
-    it looks bad, but a demonstration that nothing is lost with it.
+    Judged by text, not image: a turn says much less than the pages around it
+    and nearly all it says is already on a page close by. Image measures cannot
+    tell a covered page from an uncovered one.
     """
     if texts is None or not page_paths:
         return []
 
-    # Matched on characters rather than on words, because a covered page's text
-    # is cut off mid-word: "Chicag", "orgies a", "disrepai". Those are prefixes
-    # of what the full page says, so as words they match nothing at all — the
-    # first attempt at this scored a fragment's overlap with the very page it
-    # was a fragment of at zero. As character runs they match exactly.
+    # Matched on characters, not words: a covered page's text is cut off
+    # mid-word ("Chicag"), which matches as a character run but not as a word.
     def squash(t: str) -> str:
         return re.sub(r"[^a-z0-9]+", "", t.lower())
 
@@ -216,8 +171,6 @@ def find_page_turns(page_paths: list[str], texts: list[str] | None = None
     for i in range(len(page_paths)):
         near = [words[j] for j in range(max(0, i - 2), min(len(words), i + 3)) if j != i]
         typical = statistics.median(near) if near else 0
-        # Too short to be a page here — but a page has to be substantial for
-        # "shorter than its neighbours" to mean anything at all.
         if typical < 60 or words[i] >= typical * TURN_SHORTER:
             continue
         mine = stubs(texts[i])
@@ -238,16 +191,11 @@ def find_page_turns(page_paths: list[str], texts: list[str] | None = None
 
 def flag_pages(page_paths: list[str], texts: list[str],
                page_ids: list[str] | None = None) -> list[PageFlag]:
-    """
-    Find pages a person should look at, from measurements that can be trusted.
+    """Pages a person should look at: skin across the text, a page far shorter
+    than its neighbours, an uncropped frame, a blank page, a page turn.
 
-    Deliberately narrow. The obvious extra signal — reading the printed folio
-    from the running head and checking it follows the last one — is not here,
-    because at this capture resolution that type is around eleven pixels tall
-    and every reader tried on it, human and machine, misreads it often enough
-    that the flag would cry wolf. What is measurable is measurable: skin across
-    the text, a page far shorter than its neighbours, a frame that was never
-    cropped, a page with no ink on it.
+    Folios from the running head are not checked: at capture resolution they
+    are misread too often for the flag to be trusted.
     """
     flags: list[PageFlag] = []
     words = [len(t.split()) for t in texts]
@@ -263,13 +211,8 @@ def flag_pages(page_paths: list[str], texts: list[str],
     def name(i: int) -> str:
         return page_ids[i] if page_ids and i < len(page_ids) else str(i)
 
-    # The skin mask is chroma bounds, and the warm paper of an older book sits
-    # inside them wholesale — a 1938 printing measured 99.9% "skin" on every
-    # page, which flagged the entire book as handled. What means something is
-    # not the absolute reading but a page standing out from this book's own
-    # paper: a hand on white stock is far above a near-zero baseline, and on tan
-    # stock nothing can stand out at all — reporting nothing there is honest,
-    # because the measurement genuinely cannot see a hand against that paper.
+    # The skin mask is chroma bounds, and warm older paper falls inside them
+    # wholesale, so a hand is judged against this book's own paper.
     skins: list[float] = []
     for path in page_paths:
         img = cv2.imread(path)
@@ -324,17 +267,9 @@ def write_review_sheet(
     flags: list[PageFlag] | None = None,
     page_ids: list[str] | None = None,
 ) -> None:
-    """
-    Write a self-contained page showing every call the duplicate pass was unsure
-    of, so it can be overruled.
-
-    Only the doubtful pages go in. A sheet of all several hundred is a sheet
-    nobody reads, and the confident verdicts are confident for a reason: the
-    scores behind them sit at the extremes.
-
-    Nothing here edits the book. The sheet's output is a list of page numbers to
-    feed back through --drop-pages, which re-runs from the PDF in about a second
-    rather than putting OCR through the whole book again.
+    """Write a self-contained page of the calls the duplicate pass was unsure
+    of, so they can be overruled. Only doubtful pages go in. Nothing here edits
+    the book: the sheet yields a --drop-pages list to re-run with.
     """
     dupes = [v for v in verdicts if v.status == "duplicate"]
     unjudged = [v for v in verdicts if v.status == "unjudged"]
@@ -344,13 +279,8 @@ def write_review_sheet(
         print("  nothing doubtful to review")
         return
 
-    # A page that beats one earlier duplicate can still lose to a later one:
-    # four shots of the same page chain as 60 loses to 62, then 62 itself
-    # loses to 64. Shown pairwise, a card reading "62 kept" is only true
-    # against 60 — three cards later, 62 has its own "dropped" card, and
-    # nothing on the first card said so. Following each chain to wherever it
-    # actually ends is what the reader needs on that first card, not the
-    # immediate match, which is often just a stepping stone.
+    # Duplicates chain (60 loses to 62, then 62 to 64), so each dropped page is
+    # shown beside the page that finally survives, not its immediate match.
     by_index = {v.index: v for v in verdicts}
 
     def final_survivor(idx: int) -> int:
@@ -378,10 +308,7 @@ def write_review_sheet(
              "and overruling you.</p>"]
 
     if flags:
-        # These are not duplicate calls and no checkbox fixes them — a page with
-        # a thumb across the text needs a new photograph, which is a thing only
-        # the person holding the book can do. Grouped by page so one trip to the
-        # shelf settles everything about it.
+        # Not duplicate calls: most need a new photograph. Grouped by page.
         by_page: dict[int, list[PageFlag]] = {}
         for f in flags:
             by_page.setdefault(f.index, []).append(f)

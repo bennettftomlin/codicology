@@ -1,14 +1,8 @@
 """
-Finding codicology, and asking it about itself.
-
-Resolution order, per the plan's D3: the configured path always wins as the
-escape hatch; then well-known directories are probed, because a
-Finder-launched Calibre inherits launchd's PATH, which contains almost
-nothing a user installed. The managed environment slots in between those
-two when Phase 2 builds it.
-
-Everything here talks to the executable through runner.child_env(), so the
-probe sees the same world a conversion will.
+Finding codicology, and asking it about itself. The configured path wins;
+else well-known directories are probed, since a Finder-launched Calibre has
+launchd's near-empty PATH. Calls go through runner.child_env(), so the probe
+sees what a conversion will.
 """
 import json
 import os
@@ -17,9 +11,7 @@ import subprocess
 from calibre_plugins.codicology_ocr import runner
 from calibre_plugins.codicology_ocr.config import prefs
 
-# Where a person plausibly has codicology: pipx and pip --user, both
-# Homebrew prefixes, pyenv. A venv of their own is what the configured
-# path is for.
+# pipx and pip --user, both Homebrew prefixes, pyenv.
 CANDIDATE_DIRS = (
     "~/.local/bin",
     "/opt/homebrew/bin",
@@ -58,12 +50,8 @@ def codicology_version(exe, timeout=20):
 
 
 def quick_doctor(exe, timeout=30):
-    """
-    The fast readiness report — binaries, packages, languages. Returns the
-    parsed dict, or None when this codicology predates the doctor verb (the
-    conversion itself still gates on the witness, so proceeding is safe,
-    just less legible).
-    """
+    """`doctor --json` parsed, or None when this codicology predates it
+    (safe to proceed: the conversion still checks for the witness)."""
     try:
         r = _run([exe, "doctor", "--json"], timeout)
         return json.loads(r.stdout)
@@ -72,19 +60,10 @@ def quick_doctor(exe, timeout=30):
 
 
 def file_decisions(exe, src, target, timeout=60):
-    """
-    Have codicology put an exported decisions file beside the book's record.
-
-    It keeps the rounds of review apart: the same sheet exported again
-    replaces the round in hand, and a file from a later sheet becomes a new
-    round with the earlier ones kept and applied first. Copying the file
-    over the last one, which is what this plugin used to do, threw the
-    earlier rounds' corrections away at the next rebuild.
-
-    Returns what was done, {'rows', 'round', 'replaced', 'dropped_retired',
-    'retired'}, or None when this codicology has no such verb or refused the
-    file; the caller then copies it, as before.
-    """
+    """Have codicology file an exported decisions file beside the book's
+    record, keeping earlier review rounds (a plain copy would lose them).
+    Returns its JSON answer, or None when the verb is missing or refused;
+    the caller then copies the file."""
     try:
         r = _run([exe, "decisions", "file", src, target, "--json"], timeout)
         done = json.loads(r.stdout) if r.returncode == 0 else None
@@ -107,9 +86,7 @@ def cache_dir(library_id):
 def cache_path(library_id, book_id, pdf_path):
     """
     <config>/plugins/codicology_ocr/cache/<library>/<book>-<pdfhash8>.ocr.gz
-
-    The hash is of the PDF's bytes, so replacing the format cannot silently
-    reuse OCR read from the file it replaced.
+    Hashed on the PDF's bytes, so a replaced format cannot reuse old OCR.
     """
     import hashlib
     h = hashlib.sha256()

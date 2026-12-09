@@ -1,8 +1,7 @@
-"""A page's pictures: the figure taken from the PDF at its own size where it
-can be confirmed, a render or the page's crop otherwise; a picture that is
-only a hand, a blank leaf, a repeated ornament, or type the page already
-has, left out; artwork the layout missed recovered; and each encoded as
-the smaller of PNG and JPEG.
+"""A page's pictures: taken from the PDF at native size where confirmed,
+rendered or cropped otherwise; hands, blank leaves, repeated ornaments and
+already-read type left out; artwork the layout missed recovered; each encoded
+as the smaller of PNG and JPEG.
 """
 from __future__ import annotations
 
@@ -23,26 +22,15 @@ from .opinions import _figures, _typeset_text_in
 from .pdf_frame import _box_iou, _normalized_to_pdf, _page_frame, _pdf_box_to_normalized, native_orientation
 
 
-# A picture the layout declined to call one. Surya sometimes returns a block
-# whose entire content is an <img> with no source: it has seen artwork and
-# labelled the region text. The caption beside it survives, so the book shows
-# "Figure 6.19" with nothing underneath — sixteen figures across four books
-# were lost this way, silently, in every build since the beginning. The block
-# carries its own box, so the picture can be cut from the page after the fact,
-# which means every cache already on disk can be repaired without re-reading.
+# Surya sometimes returns artwork as a text block holding only a source-less
+# <img>. The block's box lets the picture be cut from the page afterwards,
+# so existing caches can be repaired without re-reading.
 PLACEHOLDER_IMG = re.compile(r"<img(?![^>]*\bsrc=)[^>]*>")
 
 
 def _picture_signature(data: bytes) -> "tuple | None":
-    """A coarse fingerprint of what a picture LOOKS like, not what it weighs.
-
-    Size alone would be reckless: a field manual draws every diagram to one
-    column width, so matching on dimensions would collapse hundreds of
-    distinct figures into one. Two images match here only when the same
-    light-and-dark pattern survives being reduced to a 16x32 thumbnail —
-    which a decorative band repeated down a margin does, and two different
-    diagrams of the same width do not.
-    """
+    """A coarse fingerprint of what a picture looks like (a 16x32 thumbnail
+    pattern), not its size: many distinct diagrams share one width."""
     try:
         with Image.open(io.BytesIO(data)) as im:
             small = im.convert("L").resize((16, 32))
@@ -53,12 +41,8 @@ def _picture_signature(data: bytes) -> "tuple | None":
         return None
     avg = sum(px) / len(px)
     bits = tuple(p > avg for p in px)
-    # A flat image has no pattern to fingerprint: every pixel sits at the
-    # mean and the signature collapses to all-False — identical for a
-    # solid divider, a blank plate, and a grey placeholder alike, which
-    # once grouped three unrelated images as "the same recurring picture"
-    # and deleted them all. Featureless means unidentifiable: decline to
-    # sign rather than sign everything the same (A2, 2026-08-18 ledger).
+    # A flat image signs as all-False, the same for every blank or solid
+    # picture; decline to sign rather than group them as one.
     if not any(bits):
         return None
     return (len(px), bits)
@@ -66,19 +50,9 @@ def _picture_signature(data: bytes) -> "tuple | None":
 
 def find_image_furniture(page_figures: list[list[str]],
                          figure_data: dict) -> set:
-    """The pictures that are page furniture rather than figures.
-
-    A running head is not content and the pipeline has always known it; the
-    same is true of the ornament printed down the margin of every chapter
-    opening, which is a running head that happens to be drawn rather than
-    typeset. It was being recovered as artwork — one book carried the same
-    decorative band eight times over, 2.5MB of a 7MB file, sitting with the
-    folio numbers it was printed beside.
-
-    Recurrence is what separates them, and it is the book's own evidence: a
-    figure illustrates its page and appears there. Anything that appears
-    identically on three or more pages is furniture, and no unique picture
-    can be caught by this however it is shaped or wherever it sits.
+    """The pictures that are page furniture rather than figures: anything
+    that appears identically on FURNITURE_PAGES or more pages, such as a
+    margin ornament. A unique picture can never be caught.
     """
     by_sig: dict = {}
     for page_no, names in enumerate(page_figures):
@@ -99,56 +73,21 @@ def find_image_furniture(page_figures: list[list[str]],
     return doomed
 
 
-# A ruled box is looked for on the page so that a drawing the layout never
-# made a block of is not lost (find_ruled_boxes). It is told which regions
-# are already figures, and nothing else, so wherever the layout DID make a
-# block of a ruled region the box was cut out as a picture all the same.
-# Across the shelf's caches (38,423 pages, 6,847 pictures) that is 417
-# pictures. 360 sit over a block that has its text: 332 tables, most of
-# them in three economics textbooks, which ship as a table and then again as
-# a picture of the table; and 28 boxed notes, warnings and contents lists.
-# The other 57 sit over a block that is only a picture waiting to be cut
-# (a chart or a chemical structure the recogniser returned as an empty
-# <img>), and recover_placeholder_figures then cut the same region a second
-# time: Where There Is No Dentist printed its diagnostic charts twice.
+# find_ruled_boxes is told only which regions are already figures, so a ruled
+# region the layout did make a block of (a table, a boxed note, a placeholder
+# picture) is cut out as a picture too. Only a ruled-border picture is ever
+# dropped, and only where another block covers the same box.
 #
-# Only a picture found by its ruled border is ever dropped, and only where
-# another block covers the same box. Sixty of the 360 were looked at, the
-# tables with the least text for their size and all 28 of the others: every
-# one is the block's own content.
-#
-# The box that is dropped is still a region the page has accounted for, and
-# the passes that look for artwork nobody boxed are told so. They ask
-# whether a figure already covers what they have found, and with the
-# picture gone the answer changed on five pages of the sixteen books first
-# rebuilt under this rule. On three the same picture came straight back,
-# cut from the PDF instead. On two, in Principles of Microeconomics, a
-# table's rules, the banner over them and a tinted line between made one
-# drawing, which went in as a picture and took the banner's heading, and
-# once the line's sentence, with it as its labels. Told of the box, those
-# passes do exactly what they did while the picture stood there.
+# The dropped box still counts as covered for the passes that look for
+# unboxed artwork, so they behave as if the picture stood there.
 DOUBLED_BOX_OVERLAP = 0.8
 
 
-# One block with the box's own outline is the plain case. A box may also
-# hold two blocks (a WARNING and its sentence), or be one cell of a table
-# that is a single block, and then no block has its outline: FM 4-25 printed
-# each boxed warning as a picture, a one-row table and a paragraph, and the
-# cells of its tables again as pictures after the table. Of the 675
-# ruled-border pictures in the shelf's caches that no single block matches,
-# 414 sit over text this way.
-#
-# What settles those is the PDF, where the page is typeset: whether anything
-# is placed or drawn in the box besides type and rules, and whether the
-# words the box prints are words the page has been read as saying. A box of
-# nothing but type the page already has is dropped. A box with a picture or
-# a drawing in it stays, and so does a box whose words were not read: its
-# picture is the only copy of them. Of 408 such boxes on typeset pages the
-# PDF calls 383 type and nothing else; fifty-six of those were looked at
-# and every one is a warning, a sidebar or a table cell. Of the 25 it holds
-# back, five are drawings and the rest are text set on a tint, which stays
-# doubled rather than be guessed at. A scan has no such record and its boxes
-# are left as they were: TiHKAL's chemical structures are boxes inside text.
+# Where no single block has the box's outline (a box holding two blocks, or a
+# cell of a one-block table), the PDF settles it on a typeset page: a box of
+# only type and rules whose words the page has read is dropped. A box with a
+# picture or drawing, or with unread words, stays. Scans are left alone: they
+# have no such record, and their boxes can be content.
 BOX_WORDS_READ = 0.9     # of the words the box prints, on the page as read
 
 
@@ -229,17 +168,10 @@ def _typeset_boxes_already_read(items: list, ruled: list, page_path: str
     return gone
 
 
-# A table of figures is where a generative reader does its worst work and
-# shows it least: a column slides one cell left, a row is filed under the
-# wrong country, a third of the cells are dropped, and what is left still
-# looks like a table. Table 12 of Burning Up kept four of its six columns.
-# On a typeset page the PDF says what the table prints, so the count can at
-# least be checked: of 910 rebuilt tables on such pages with six figures or
-# more, 49 hold under nine tenths of the figures printed in their place and
-# 10 under six tenths. Below seven tenths, with ten figures or more printed,
-# the table is named when the book is built. It is not replaced: the eight
-# such tables on the shelf have not each been looked at, and two of them are
-# indexes the layout took for tables.
+# A generative reader can silently mangle a table of figures. On a typeset
+# page the PDF's figures can be counted against the table's: below
+# TABLE_FIGURES_HELD, with TABLE_MIN_FIGURES printed, the table is named at
+# build time. It is not replaced: some flagged "tables" are indexes.
 TABLE_MIN_FIGURES = 10
 
 
@@ -326,8 +258,8 @@ def recover_placeholder_figures(items: list, page_path: str) -> list:
                 out.append(PageItem(figure=page.crop((x0, y0, x1, y1)).copy(),
                                     box=it.box, conf=it.conf))
                 continue
-        # a placeholder sitting among real words: drop the empty tag, which
-        # renders as a broken image in every reader, and keep the text
+        # a placeholder among real words: drop the empty tag (a broken image
+        # in every reader) and keep the text
         out.append(it._replace(html=PLACEHOLDER_IMG.sub("", it.html)))
     page.close()
     return out
@@ -335,14 +267,9 @@ def recover_placeholder_figures(items: list, page_path: str) -> list:
 
 ORPHAN_TEXT_SHARE = 0.4     # of a stored picture's place that read as text (white between lines counts against it)
 # |correlation| under which the stored picture is not what is drawn, at any
-# quarter turn: Disturbing Times stores its photographs of two opening pages
-# on their side (0.67 turned upright, 0.00 as stored); the map tiles hidden
-# under How the West Came to Rule's p. 115 reach 0.47 at best.
+# quarter turn (a turned copy measured 0.67, unrelated tiles at most 0.47).
 ORPHAN_UNRELATED = 0.5
-# …and a drawing stored as a negative comes out clearly against the page as it
-# lies, however much of it is labels drawn on top: Where There Is No Doctor's
-# bottles and back-pain figure at -0.36 and -0.49, its calendars at -0.8 and
-# below. The hidden tiles lie within 0.12 of nothing either way.
+# A drawing stored as a negative correlates clearly negative with the page.
 ORPHAN_NEGATIVE = -0.3
 
 
@@ -393,18 +320,10 @@ def _read_as_text(items: list, box) -> float:
 
 def recover_orphan_artwork(items: list, page_path: str,
                            held: "list | tuple" = ()) -> list:
-    """
-    Artwork the layout never boxed at all.
-
-    A figure is normally found because the recognition labelled that region a
-    picture. When it labels the region text instead — which lossless pages
-    made it do on label-dense diagrams — the artwork is not merely mis-cropped,
-    it is absent: a first-aid manual lost the pressure-point diagram off
-    thirteen pages while gaining the prose around it. The PDF still holds the
-    picture, and its placement says exactly where it belongs, so anything the
-    emitted figures do not already cover can be taken directly. `held` is
-    the boxes of pictures left out because a block holds what they showed
-    (drop_doubled_boxes): covered, though no figure stands there.
+    """Artwork the layout never boxed: images the PDF places where no emitted
+    figure is, taken directly. `held` is the boxes of pictures left out
+    because a block holds what they showed (drop_doubled_boxes): covered,
+    though no figure stands there.
     """
     try:
         with open(page_path + ".source.json") as fh:
@@ -430,12 +349,9 @@ def recover_orphan_artwork(items: list, page_path: str,
             placed = _pdf_box_to_normalized(b, frame)
             area = (placed[2] - placed[0]) * (placed[3] - placed[1])
             placements.append((area, placed, obj))
-        # On a scanned page the largest picture is the page, at whatever
-        # share of the sheet it was set, and it is what the layout was
-        # reading — not artwork the layout missed. What can be missed there
-        # is a plate stored as its own layer, and a plate lies on its page:
-        # a strip out in the PDF's margin is the scanner's bed or a
-        # library's stamp, which no reader of the book ever saw.
+        # On a scan the largest picture is the page itself. A plate stored
+        # as its own layer lies on that page; a strip in the PDF's margin
+        # (scanner bed, library stamp) was never part of the book.
         own = max(placements, key=lambda t: t[0]) \
             if src.get("scan") and placements else None
         for area, placed, obj in placements:
@@ -450,9 +366,8 @@ def recover_orphan_artwork(items: list, page_path: str,
                     continue        # off the page the scan shows
             if any(_box_iou(placed, c) >= 0.3 or _lies_inside(placed, c)
                    for c in covered):
-                # Already emitted, or part of a picture that was: a drawing
-                # set inside a chart is in the chart, and scored against the
-                # chart's whole box it overlaps too little to count.
+                # Already emitted, or part of one: a drawing inside a chart
+                # overlaps the chart's whole box too little to count.
                 continue
             orphans.append((placed, obj))
     except Exception:
@@ -476,14 +391,10 @@ def recover_orphan_artwork(items: list, page_path: str,
         except Exception:
             art = None
         ref = _render_region(page, placed, art.width if art else 800)
-        # The picture is stored there and not shown: what the page draws in
-        # its place is prose the reading already has. How the West Came to
-        # Rule keeps a map's tiles under a page of text on p. 115, and six
-        # crops of that text were printed as pictures. Unrelated, not merely
-        # unlike: a drawing stored as a negative, or on its side, is the
-        # same drawing (see _unrelated); and a drawing stored in bands keeps
-        # every band if one of them is kept (below): FM 5-103's title
-        # drawing has a band its lettering made read as text.
+        # Stored but not shown: what the page draws there is prose already
+        # read. Unrelated, not merely unlike: a negative or turned copy is
+        # the same drawing (see _unrelated); a banded drawing keeps every
+        # band if one is kept (below).
         hidden = (art is not None and ref is not None and _unrelated(art, ref)
                   and (_read_as_text(items, placed) >= ORPHAN_TEXT_SHARE
                        or not figure_has_content(ref)))
@@ -507,44 +418,18 @@ def recover_orphan_artwork(items: list, page_path: str,
     return out
 
 
-# A table the page prints is ruled, and its rules are paths like any
-# drawing's. recover_vector_artwork knew a group of paths for a table where
-# the two overlapped by 0.3, which holds while the rules are all the group
-# is. A textbook that sets a heading on a banner and a line of prose on a
-# tint above each table draws paths that touch the rules, and the group is
-# then three to five times the table. Principles of Microeconomics printed
-# banner, prose and table as one picture on pp. 205 and 899, and on p. 205
-# the heading and the table's only row went with it as the picture's
-# labels. Pages 372 and 716 were spared the same only while a picture of
-# the table stood there to overlap the group, by 0.3045 and 0.3103.
-#
-# So a path lying in a table the page prints is that table's, and is not
-# looked at; what else is drawn is judged without it. The rule a table is
-# drawn in runs a little outside the recogniser's box for the table: by a
-# median 0.007 of the page across the 343 ruled tables in the shelf's
-# caches, and within this reach on 333. Over the 1,738 cached pages that
-# hold a table the pass now differs on pp. 205 and 899 and nowhere else,
-# whether the reach is 0.01, 0.02 or 0.04. No page on the shelf sets a
-# drawing hard against a table; one that did had it grouped with the
-# rules, where it overlapped the table enough to be left out with them,
-# and it is found now.
+# A table's rules are paths, and a banner or tint touching them would group
+# with the rules into a "drawing" of banner, prose and table. So a path inside
+# a printed table's box (within this reach: the rule sits a little outside
+# the recogniser's box) is the table's and is not looked at.
 TABLE_RULE_REACH = 0.02
 
 
 def recover_vector_artwork(items: list, page_path: str,
                            held: "list | tuple" = ()) -> list:
-    """
-    Drawings made of ink rather than pixels.
-
-    A manual's diagrams are often DRAWN — hundreds of path objects, no
-    embedded image anywhere — so when the layout reads the region as text,
-    there is nothing for orphan recovery to find and the artwork vanishes
-    whole: one urban-operations figure of 1,048 paths left only its caption
-    behind. The paths themselves say where the drawing is. Dense clusters of
-    them that no emitted figure covers are rendered straight from the page,
-    which for vector art is the best possible copy. `held` is as in
-    recover_orphan_artwork. The rules of a table the page prints are not
-    counted among the paths (TABLE_RULE_REACH).
+    """Drawings made of paths rather than pixels: dense path clusters that no
+    emitted figure covers, rendered straight from the page. `held` is as in
+    recover_orphan_artwork; table rules are excluded (TABLE_RULE_REACH).
     """
     try:
         with open(page_path + ".source.json") as fh:
@@ -616,10 +501,8 @@ def recover_vector_artwork(items: list, page_path: str,
             continue                            # already a figure
         if any(_box_iou(placed, t) >= 0.3 for t in tabled):
             continue                            # a drawn table, kept as one
-        # A cluster that contains real prose is not a diagram — it is a
-        # frame drawn around the page's text, and three pages shipped with
-        # two words each because the rule below swallowed whole paragraphs
-        # as "labels". Labels are short; a paragraph is not.
+        # A cluster holding real prose is a frame around text, not a diagram;
+        # labels are short, a paragraph is not.
         inside_items = [it for it in out
                         if it.figure is None and it.box
                         and it.box[0] >= placed[0] - 0.01
@@ -647,14 +530,9 @@ def recover_vector_artwork(items: list, page_path: str,
 
 
 def _looks_like_same_picture(a: "Image.Image", b: "Image.Image") -> bool:
-    """
-    Whether two renderings show the same artwork.
-
-    This is the guard that makes taking a figure from the PDF safe. An
-    extracted image can lose its transparency mask and come back on black; a
-    placement can be rotated or flipped, and the stored pixels are neither; a
-    figure assembled from several bitmaps matches none of them. All of those
-    fail here, and the crop we already have is kept instead.
+    """Whether two renderings show the same artwork: the guard that makes
+    taking a figure from the PDF safe against a lost transparency mask, a
+    rotated placement, or a figure assembled from several bitmaps.
     """
     import numpy as np
     try:
@@ -691,15 +569,10 @@ def _render_region(page, box, want_w: int) -> "Image.Image | None":
 
 
 def _encodable(img: "Image.Image") -> "Image.Image":
-    """The same picture in a mode BOTH encoders accept, or it unchanged.
+    """The picture in a mode both JPEG and PNG accept, or it unchanged.
 
-    A figure is encoded as JPEG and as PNG so the smaller can ship, and each
-    format refuses a mode the other takes. PNG cannot hold CMYK, which is
-    how a plate arrives from a press-ready PDF — After Queer Theory lost a
-    whole 225-page build to one such plate — and JPEG cannot hold alpha, the
-    same crash waiting on the other line. Alpha is composited onto white
-    rather than dropped, because dropping it uncovers whatever colour was
-    hiding under a transparent mask instead of the page it was drawn for.
+    PNG refuses CMYK and JPEG refuses alpha. Alpha is composited onto white,
+    not dropped, which would uncover whatever lay under the mask.
     """
     if img.mode in ("L", "RGB"):
         return img
@@ -712,15 +585,9 @@ def _encodable(img: "Image.Image") -> "Image.Image":
 
 
 def better_figure(page_path: str, box, crop: "Image.Image") -> "Image.Image":
-    """
-    The best available rendering of a figure: the PDF's own image where one
+    """The best available rendering of a figure: the PDF's own image where one
     sits exactly there, a fresh lossless render of that region otherwise, and
     the raster crop when neither can be confirmed.
-
-    Measured on two books, 77% and 65% of figures correspond one-to-one with
-    an embedded image, and taking those at their native size skips an upscale
-    of 3.12x and 1.82x respectively — the interpolation that made line art
-    look harsh — along with a generation of JPEG.
     """
     if box is None or crop is None:
         return crop
@@ -765,11 +632,8 @@ def better_figure(page_path: str, box, crop: "Image.Image") -> "Image.Image":
                         native = native.convert("RGB")
                     for op in turns:
                         native = native.transpose(op)
-                    # Confirm against the page as DRAWN in this image's own
-                    # footprint, not against the layout block's crop. The two
-                    # framings differ — a block is often tighter than the
-                    # picture it holds, and comparing a whole drawing against
-                    # a clipped one rejects a perfectly good pass-through.
+                    # Confirm against the page as drawn in the image's own
+                    # footprint, not the block's crop, which is often tighter.
                     ref = _render_region(page, best[2], native.width)
                     if ref is not None and _looks_like_same_picture(native, ref):
                         crop.close()
@@ -777,14 +641,10 @@ def better_figure(page_path: str, box, crop: "Image.Image") -> "Image.Image":
         except Exception:
             pass
 
-    # No embedded image to take, or it could not be confirmed: render this
-    # region straight from the page at the crop's own resolution. Vector
-    # artwork gains from being drawn rather than resampled, and either way
-    # the figure never passes through the page raster's JPEG.
+    # Otherwise render the region from the page at the crop's resolution,
+    # bypassing the page raster's JPEG.
     if src.get("facsimile"):
-        # The page IS a photograph — this pipeline's own output, or a scan
-        # stored whole. Rendering a region of it only resamples pixels the
-        # crop already holds exactly, so the crop is the better copy.
+        # The page is a photograph: rendering only resamples the crop's pixels.
         return crop
     fresh = _render_region(page, box, max(1, crop.width))
     if fresh is not None and _looks_like_same_picture(fresh, crop):
@@ -793,20 +653,10 @@ def better_figure(page_path: str, box, crop: "Image.Image") -> "Image.Image":
     return crop
 
 
-# A figure is encoded both ways and the smaller kept. Line art and charts
-# come out smaller as PNG *and* lossless — a drawing measured 6KB against
-# 17KB — because JPEG spends its bits ringing the hard black edges that made
-# this artwork look harsh in the first place. A photograph goes the other
-# way by more than four to one, and takes JPEG on merit.
-#
-# The PNG that competes is the optimised one, and it is the slow one: on
-# the 6,847 figures in the shelf's caches it takes thirteen times as long
-# as a PNG written at the fastest setting, and it loses to the JPEG for
-# 5,823 of them. The fast PNG says whether the contest is worth holding. No
-# figure whose optimised PNG won had a fast PNG more than 1.69 times the
-# size of its JPEG, so past 2.5 times the optimised one is not written:
-# that is 47% of the figures and three quarters of the time it took, and
-# the same choice, byte for byte, for every one of the 6,847.
+# A figure is encoded both ways and the smaller kept: line art is smaller as
+# PNG, photographs as JPEG. The optimised PNG is slow, so it is only tried
+# when a fast PNG is within this multiple of the JPEG; beyond it the
+# optimised one has never won (winners measured at most 1.69).
 FIGURE_PNG_OUT_OF_REACH = 2.5
 
 
@@ -835,43 +685,26 @@ def _same_file(a: str, b: str) -> bool:
         return os.path.abspath(a) == os.path.abspath(b)
 
 
-# A figure carrying less ink than this is blank paper, not a picture. The two
-# populations do not overlap remotely: measured across a scanned book, the
-# blank-page crops ran 0.00000-0.00071 and everything real — a cloth cover, a
-# library stamp, a halftone plate — ran 0.149-0.398, a gap of more than two
-# hundred fold. Anywhere in between would do; this sits in the middle of it.
+# A figure with less ink than this is blank paper (blank crops measured up to
+# 0.0007, real pictures from 0.15).
 FIGURE_MIN_DETAIL = 0.01
 
 
-# A figure crop that is mostly the reader's hand is not a figure. The layout
-# pass boxes a thumb resting on a blank verso as a Picture — reasonably, it
-# is the only thing on the page — and the detail test passes it, because
-# skin has texture. Measured on the crop that shipped: a 179x504 thumbnail
-# of a thumbnail. The same skin classifier page detection uses to keep a
-# hand out of the page outline keeps it out of the book here.
+# A figure crop mostly of skin may be the reader's hand (the layout boxes a
+# thumb on a blank verso as a Picture).
 FIGURE_MAX_SKIN = 0.5
 
 
-# A hand carries no printed line-work. Skin alone cannot say what a crop
-# is: aged paper sits in the same band, and a photograph OF PEOPLE is
-# mostly skin by definition, so the colour test on its own condemned 488
-# of the shelf's 10,881 figures — among them 67 of one book's 71 plates,
-# a faint survey map, and a portrait. What separates them is ink: black-hat
-# keeps dark features narrower than its kernel, which is what a map's
-# lines, a halftone's dots and a photograph's detail all leave behind, and
-# what smooth flesh does not. Measured over every mostly-skin figure on the
-# shelf, the one real hand scores 0.00001 and the faintest real figure
-# 0.0022 — two orders of magnitude of daylight, and this sits in it.
+# A hand carries no printed line-work: skin alone also catches aged paper and
+# photographs of people. Black-hat ink (map lines, halftone dots, photo
+# detail) under this share means smooth flesh (a hand measured 0.00001, the
+# faintest real figure 0.0022).
 FIGURE_HAND_INK = 0.001
 
 
 def figure_is_a_hand(img: Image.Image) -> bool:
-    """Whether the crop is the reader's hand rather than the book's picture.
-
-    Mostly skin AND carrying no fine dark structure. Both conditions, because
-    either alone is wrong: skin colour catches every portrait and every tan
-    page, and an absence of ink catches every blank leaf — which is
-    figure_has_content's business, and is kept rather than discarded.
+    """Whether the crop is the reader's hand: mostly skin and with no fine
+    dark structure. Either test alone catches portraits or blank leaves.
     """
     try:
         rgb = np.asarray(img.convert("RGB"))
@@ -889,17 +722,9 @@ def figure_is_a_hand(img: Image.Image) -> bool:
 
 
 def figure_has_content(img: Image.Image) -> bool:
-    """
-    Whether a detected figure holds a picture or just the paper it was printed on.
-
-    The layout pass marks a whole blank leaf as a figure — reasonably, since
-    there is nothing else on it to call the region — and those crops then reach
-    the book as full-page images of nothing. In one 518-page scan, 44 of the 50
-    figures were blank leaves.
-
-    Measured as ink against the image's OWN local background rather than against
-    an absolute level, because the paper here is tan and a fixed darkness
-    threshold reads the whole sheet as ink.
+    """Whether a detected figure holds a picture or just blank paper. Ink is
+    measured against the image's own local background, since tan paper
+    reads as ink against a fixed threshold.
     """
     try:
         g = img.convert("L")

@@ -1,17 +1,5 @@
-"""Check a built EPUB against the source PDF's own text, and say plainly
-whether anything went missing.
-
-Two content losses in this project were invisible in every run log and
-visible here: a page cached empty and shipped as a hole, and a page deleted
-by a duplicate detector. Both showed up as "we have nothing where the source
-has words". That check is cheap and belongs after every build.
-
-What the comparison MEANS depends on the source, and the script says which:
-
-  * born-digital — the layer is the publisher's typesetting, so any
-    disagreement is our error and the word counts should nearly match.
-  * a scan — the layer is another OCR, usually worse than ours; disagreements
-    need a human eye and are reported but not judged.
+"""Check a built EPUB against the source PDF's own text and say whether any
+page went missing: pages where the source has words and we have none.
 
 Usage: codicology verify book.epub source.pdf
 """
@@ -36,11 +24,8 @@ class _Everything:
         return True
 
 
-# How much of an absent page must already be somewhere in the book before its
-# absence stops counting against us. High deliberately: this is the one
-# exemption the hole check makes, and the whole value of the check is that it
-# does not make excuses. A leaf the scanner shot twice comes back at 0.93 and
-# above; two pages that merely discuss the same subject come nowhere near.
+# How much of an absent page must be elsewhere in the book before it stops
+# counting as a hole. High on purpose: the check must not make excuses.
 RESCAN_COVERAGE = 0.75
 
 
@@ -62,15 +47,12 @@ if _WORDS is None:
     _WORDS = _Everything()
 
 
-# How the build marks a page it shows as itself (pipeline._page_as_itself,
-# and a page whose reading nobody would vouch for).
+# How the build marks a page it shows as a picture of itself.
 AS_PRINTED = re.compile(r'<img\b[^>]*\balt="Page \d+, as printed"')
 
 
 def main(epub_path, pdf_path):
-    # A crash must not impersonate a verdict: 0 is clean, 1 is "LOOK AT
-    # THIS", and an uncaught exception used to exit 1 as well — a
-    # traceback rendered as a holes report. Crashes exit 2.
+    # 0 is clean, 1 is "LOOK AT THIS", a crash is 2 so it is not read as one.
     try:
         return _main(epub_path, pdf_path)
     except SystemExit:
@@ -83,8 +65,7 @@ def main(epub_path, pdf_path):
 def _main(epub_path, pdf_path):
     pdf = pdfium.PdfDocument(pdf_path)
 
-    # is the source a scan? a scan keeps a picture of the whole page behind
-    # its text, which is also what decides whether we may trust that text
+    # a scan keeps a picture of the whole page behind its text
     scanned = 0
     for i in range(min(len(pdf), 12)):
         pg = pdf[i]
@@ -102,15 +83,11 @@ def _main(epub_path, pdf_path):
 
     ours = {}
     as_printed = set()      # pages the build chose to show as themselves
-    # by page, however the book's files are cut: a page bound into a
-    # chapter is still the page of the PDF it was read from
     for i, body in binding.page_bodies(epub_path).items():
         ours[i] = WORD.findall(re.sub(r"<[^>]+>", " ", body))
         if AS_PRINTED.search(body):
             as_printed.add(i)
 
-    # What we hold, as sets of overlapping word-runs, so a page the book
-    # shows twice can be recognised wherever we kept it.
     kept = [shingles(v) for v in ours.values() if len(v) >= 25]
 
     tot_o = tot_l = 0
@@ -120,18 +97,9 @@ def _main(epub_path, pdf_path):
         ow = ours.get(i, [])
         tot_o += len(ow)
         tot_l += len(lw)
-        # The check that caught three real losses: the source has words here
-        # and we have NONE. Three refinements, all learned from false alarms:
-        # a page carrying four real words ("BOOK SIX THE STRIKE") is not a
-        # hole, so the bar is emptiness rather than sparseness; a scanner
-        # hallucinating over a blank leaf produces text-shaped noise
-        # ("e b ae i ogi ae t net yr"), so the layer must be saying something
-        # a dictionary recognises before its absence counts against us; and a
-        # leaf the SOURCE captured twice is not missing when we kept one of
-        # them. TiHKAL's scanner shot the xxii/xxiii spread over again, and
-        # dropping the second pair was right — but by index those pages are
-        # simply gone, and this read them as two holes and halted a batch of
-        # eighteen books over content that was never lost.
+        # A hole: the source has words and we have none. Not a hole if the
+        # layer is scanner noise (too few dictionary words), or the source
+        # captured the leaf twice and we kept the other copy.
         if ow or len(lw) < 25:
             continue
         real = sum(1 for w in lw if len(w) > 2 and w.lower() in _WORDS)
@@ -141,12 +109,8 @@ def _main(epub_path, pdf_path):
         if elsewhere >= RESCAN_COVERAGE:
             rescanned.append((i, elsewhere))
         elif scanned > 6 and i in as_printed:
-            # A scan's layer is another reader's attempt at the page, and
-            # the build has shown the page itself because no reading of it
-            # could be stood behind: a letter in facsimile, a ledger in a
-            # fourteenth-century hand. What that other reader made of it is
-            # not a loss. On a born-digital source the layer is the page's
-            # own text, and a page shown as a picture there is still a hole.
+            # On a scan the layer is just another reading, so a page shown as
+            # a picture is no loss; on born-digital it is still a hole.
             shown.append((i, len(lw)))
         else:
             holes.append((i, len(lw), " ".join(lw[:9])))
@@ -159,8 +123,7 @@ def _main(epub_path, pdf_path):
         print(f"   p{i}: {n} layer words :: {head!r}")
     if len(holes) > 12:
         print(f"   … and {len(holes) - 12} more")
-    # Reported, never hidden: these are the exemptions the hole check makes,
-    # so it says out loud which pages took them.
+    # The hole check's exemptions are always reported.
     if shown:
         print(f"pages shown as pictures of themselves, where the scan's "
               f"layer has words: {len(shown)} -> "

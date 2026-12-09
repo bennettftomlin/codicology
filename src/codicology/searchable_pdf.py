@@ -11,28 +11,21 @@ from .markup import _strip_tags
 from .model import PageItem
 
 
-# The layer is written with one TextWriter a page in a real font embedded
-# with its Unicode map. The Base-14 "helv" of insert_text has an 8-bit
-# encoding and set every character outside it as a dot: "don’t" came back
-# "don·t", Greek and Cyrillic as dots, and none of it could be found. The
-# Font("helv") file has Greek, Cyrillic, curly quotes and ligatures; a
-# character it lacks still keeps its Unicode, so it is found by search.
+# Written with a TextWriter in an embedded Font("helv"), not insert_text's
+# Base-14 "helv": that one is 8-bit and sets anything outside it as a dot.
 _RTL = re.compile(r"[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]")
 
 
 def _rtl(text: str) -> bool:
-    """Whether text is in a right-to-left script: written front to back it
-    is found by search only when the writer is told so. A block is so when
-    most of its letters are; told so, the writer reverses all of it, and a
-    Hebrew word in an English paragraph would turn the English round."""
+    """Whether most of the text's letters are right-to-left. The writer must
+    be told, but reverses the whole block, so one Hebrew word is not enough."""
     letters = sum(ch.isalpha() for ch in text)
     return letters > 0 and len(_RTL.findall(text)) * 2 > letters
 
 
 class _Measure:
-    """Widths in a font at size 1, character by character, remembered: the
-    font's own text_length asks MuPDF once a character every time, and was
-    most of the time the layer took."""
+    """Widths in a font at size 1, memoised per character: MuPDF's
+    text_length is slow."""
 
     def __init__(self, font):
         self.font, self.seen = font, {}
@@ -49,9 +42,8 @@ class _Measure:
 
 def _lines_in(measure, text: str, width: float, height: float, fs: float,
               line_h: float) -> "list[str] | None":
-    """The text broken into lines that fill a box at size fs, word by word,
-    or None where it does not fit: a word wider than the box (broken across
-    lines it could not be found) or more lines than the box holds."""
+    """The text broken into lines that fill a box at size fs, or None where
+    a word is wider than the box or the lines overflow it."""
     space = measure(" ")
     lines, cur, cur_w = [], [], 0.0
     for word in text.split():
@@ -69,21 +61,13 @@ def _lines_in(measure, text: str, width: float, height: float, fs: float,
     return lines if len(lines) * line_h * fs <= height else None
 
 
-# Invisible text may be set as small as it likes — nobody reads it, and search
-# does not care about size. The floor exists only so a font size stays a
-# positive number the writer will accept.
+# Invisible text may be any size; the floor only keeps it a valid size.
 _LAYER_MIN_FONT = 0.4
 
 
 def _force_text_into(writer, font, rect, text: str) -> None:
-    """
-    Write text inside rect whatever it takes, as a last resort.
-
-    Sized from the box's area rather than tried and retried, so the fit is
-    arithmetic instead of hopeful: every character goes in. The layout is
-    nothing like the printed page's, which costs a highlight that covers the
-    block loosely — the alternative on this path is losing the words.
-    """
+    """Write text inside rect whatever it takes, as a last resort: sized
+    from the box's area so every character goes in."""
     import math
 
     fs = math.sqrt(max(1.0, abs(rect.get_area())) / (0.9 * max(1, len(text))))
@@ -98,16 +82,9 @@ def _force_text_into(writer, font, rect, text: str) -> None:
 
 
 def _tesseract_word_boxes(page_path: str) -> "list[dict] | None":
-    """
-    Word-level geometry from a classical OCR, or None if unavailable.
-
-    Surya reports geometry per layout block only, so a paragraph is one
-    rectangle and selection drifts inside it. Tesseract reads words WITH
-    their boxes; its words are not trusted as text — surya's reading stays
-    the truth — but where both engines read the same word inside the same
-    block, tesseract's box places it. Measured on six pages: words sitting
-    on their own ink went from 70.6% (block placement) to 92.9%.
-    """
+    """Tesseract's word boxes, or None if unavailable. Surya gives only
+    block boxes; where both read the same word in a block, tesseract's box
+    places it. Its words are never taken as text."""
     import shutil
     import subprocess
     if not shutil.which("tesseract"):
@@ -136,25 +113,10 @@ def _tesseract_word_boxes(page_path: str) -> "list[dict] | None":
 def build_searchable_pdf(page_paths: list[str],
                          items_per_page: list[list[PageItem]],
                          out_path: str) -> tuple[int, int, int]:
-    """
-    The cleaned page images with the OCR's text laid invisibly over each
-    block, so the PDF searches, selects and copies like a born-digital file
-    while showing exactly the pixels the camera kept.
-
-    Placement is per layout block — the finest geometry surya records; it
-    reports no line or character boxes, so a highlight covers the block that
-    holds the hit rather than the exact words.
-
-    No block's text is ever dropped. Refusing to place something is right
-    where a wrong answer would assert a falsehood — a note link, a folio —
-    but this layer has no reader: text nobody sees cannot mislead anyone.
-    The costs are lopsided the other way. A block laid out imperfectly puts
-    a highlight rectangle slightly wrong; a block left out makes the words
-    unfindable, and silently, since nothing in the file says they are gone.
-    So a block that will not fit at a natural size is shrunk, and one that
-    will not fit at any size is written in a forced layout of its own.
-    Returns (blocks placed, blocks forced).
-    """
+    """The page images with the OCR's text laid invisibly over each block.
+    No block's text is ever dropped: a misplaced highlight costs little, a
+    missing block makes words silently unfindable. A block that will not fit
+    is shrunk, then forced. Returns (placed, forced, words placed)."""
     import math
     import unicodedata
     import pymupdf
@@ -182,14 +144,9 @@ def build_searchable_pdf(page_paths: list[str],
             if not text:
                 continue
             if tess:
-                # Words both engines read take tesseract's box. Words only
-                # surya read are interpolated from their matched neighbours
-                # — between the end of the previous placed word and the start
-                # of the next is almost always where the word actually sits —
-                # and every word is inserted in READING order, because the
-                # content stream's order is what search and copy follow: a
-                # layer whose words are shuffled breaks phrase search across
-                # every matched/unmatched seam.
+                # Words both engines read take tesseract's box; the rest are
+                # interpolated between matched neighbours. All are appended in
+                # reading order: search and copy follow the content stream.
                 bx0, by0 = it.box[0] * w_px, it.box[1] * h_px
                 bx1, by1 = it.box[2] * w_px, it.box[3] * h_px
                 words = text.split()
@@ -260,8 +217,7 @@ def build_searchable_pdf(page_paths: list[str],
                             x = max(blk_l, b.x0 - est(word) - cw * 0.4)
                             wrects[wi] = pymupdf.Rect(x, b.y0,
                                                       x + est(word), b.y1)
-                        # synthesized boxes stay honest about their origin:
-                        # inside the block, near the anchors, never beyond
+                        # synthesized boxes stay inside the block
                         wrects[wi] = wrects[wi] & pymupdf.Rect(
                             blk_l, it.box[1] * h_pt, blk_r, it.box[3] * h_pt) \
                             or wrects[wi]
@@ -270,8 +226,7 @@ def build_searchable_pdf(page_paths: list[str],
                         unit = measure(word)
                         fs = max(1.0, min(r.height * 1.05,
                                           r.width / max(0.1, unit)))
-                        # the trailing space is what tells a reader of the
-                        # file that the next word is another word
+                        # the trailing space separates words for search
                         writer.append((r.x0, r.y1 - 0.15 * fs), word + " ",
                                       font=font, fontsize=fs,
                                       right_to_left=_rtl(word))
@@ -282,17 +237,12 @@ def build_searchable_pdf(page_paths: list[str],
             rect = pymupdf.Rect(x0 * w_pt, y0 * h_pt, x1 * w_pt, y1 * h_pt)
             rect.normalize()
             if rect.width < 1 or rect.height < 1:
-                # Degenerate geometry — a sliver of a polygon. Give it a
-                # minimal box where the block claimed to be, so the words
-                # still enter the file.
+                # degenerate geometry: a minimal box, so the words still go in
                 rect = pymupdf.Rect(
                     min(rect.x0, w_pt - 24), min(rect.y0, h_pt - 8),
                     min(w_pt, max(rect.x1, rect.x0 + 24)),
                     min(h_pt, max(rect.y1, rect.y0 + 8)))
-            # Start at the size that would just fill the box rather than
-            # walking down from an arbitrary maximum: a dense block lands in
-            # a step or two instead of eight, and a sparse one keeps a size
-            # close to the ink it sits under.
+            # start at the size that would just fill the box
             fs = min(rect.height * 0.9,
                      math.sqrt(max(1.0, abs(rect.get_area()))
                                / (0.62 * max(1, len(text)))))

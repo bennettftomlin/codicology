@@ -1,7 +1,6 @@
-"""Mathematics as the reader will see it: vulgar fractions and scripts set as
-characters or <sub>/<sup>, a power on a unit set as one, TeX left over from
-the recogniser set as text, and an equation set on its own line written
-as MathML (through pandoc, where it is installed).
+"""Mathematics as the reader will see it: the recogniser's inline TeX set as
+text (fractions, scripts, unit powers as characters or <sub>/<sup>), and
+display equations as MathML through pandoc where it is installed.
 """
 from __future__ import annotations
 
@@ -11,9 +10,8 @@ import re
 from .tex import GREEK, MATH_SIGNS, _DISPLAY_MATH
 
 
-# The fractions Unicode sets as one character. Any other is set the way
-# a compositor without the sort would: raised numerator, fraction slash,
-# lowered denominator.
+# Fractions Unicode has as one character. Others are set as raised numerator,
+# fraction slash, lowered denominator.
 VULGAR = {"1/2": "½", "1/3": "⅓", "2/3": "⅔", "1/4": "¼", "3/4": "¾",
           "1/5": "⅕", "2/5": "⅖", "3/5": "⅗", "4/5": "⅘", "1/6": "⅙",
           "5/6": "⅚", "1/7": "⅐", "1/8": "⅛", "3/8": "⅜", "5/8": "⅝",
@@ -52,17 +50,15 @@ def _set_fraction(m) -> str:
 
 
 def _math_as_text(t: str) -> str:
-    """What the recogniser wrote as TeX, as the letters and signs it
-    stands for: Greek by name, a fraction as one, a degree sign, and every
-    other command and brace taken away."""
+    """Recogniser TeX as the letters and signs it stands for; other commands
+    and braces are dropped."""
     def name(m):
         word = m.group(1)
         if word in _MATH_FORMS:
             return m.group(0)       # has arguments: set below
         return GREEK.get(word) or MATH_SIGNS.get(word) or word
 
-    # Names first, while each still ends where the recogniser ended it:
-    # \mu\text{g} is μ and then g, and unwrapped first it is \mug.
+    # Names first: \mu\text{g} unwrapped first would read \mug.
     t = re.sub(r"\\([A-Za-z]+)", name, t)
     t = re.sub(r"\\(?:text|mathrm|mathit|mathbf)\{([^}]*)\}", r"\1", t)
     while True:     # innermost first, so a fraction over a fraction sets
@@ -96,54 +92,26 @@ def _scripts_as_html(t: str) -> str:
 
 
 def normalize_math(body: str, scripts: bool = False) -> str:
-    """
-    LaTeX out, letters in.
+    """Inline <math> TeX (Greek, fractions, signs) set as plain text, since
+    no EPUB reader renders LaTeX.
 
-    The recogniser wraps Greek in <math>\\alpha</math>, and no EPUB reader
-    renders LaTeX: the reading experience is a raw backslash-word in the middle
-    of a chemical name, over a thousand times across one book's chemistry half.
-    The content is only ever letters and simple wrappers, so it translates
-    exactly; anything unrecognised keeps its text with the markup stripped,
-    which is never worse than what the reader would have shown.
-
-    It wraps a printed fraction the same way — 7<math>\\frac{1}{2}</math>
-    inches — in 25 of 151 books, and stripping that left "7frac{1}{2} inches"
-    on the page. A fraction, a degree sign and the common operators are set
-    as the characters they are.
-
-    With `scripts`, a subscript or a power too, which are otherwise left as
-    written ("P_1", "C_4H_{10}N^+"). A subscript is set as <sub>. A power is
-    set as superscript characters where each of its characters has one (n²,
-    C₄H₁₀N⁺), and otherwise as <sup class="power">: a bare <sup> holding a
-    figure is what every note linker here takes for a call, and a power is
-    not one. The caller asks for it only on a page with no born-digital
-    text (see build_epub).
+    With `scripts`, subscripts and powers too. A power becomes superscript
+    characters where it can, else <sup class="power">: a bare <sup> holding
+    a figure is what the note linkers take for a call.
     """
     def clean(m):
         t = _math_as_text(m.group(1))
         return _scripts_as_html(t) if scripts else t
-    # Display math is exempt: an equation set on its own line is not a Greek
-    # letter in a chemical name, and its structure is all it has. The
-    # recogniser marks it display="block" itself, on 410 of the 419 blocks
-    # the layout labels Equation in the shelf's caches. The label is not
-    # consulted: the eight it would add are expressions run into a sentence
-    # ("In perfect competition, MRP = MP \times P"), which read better set
-    # as text. (The assembly loop used to stamp blocks labelled "Formula",
-    # a label Surya does not have, so it never stamped one.)
+    # Display math (display="block", set by the recogniser) is exempt: its
+    # structure is all it has. The Equation label is not consulted; the
+    # extra blocks it names are run-in expressions that read better as text.
     return re.sub(r"<math(?![^>]*display=\"block\")[^>]*>(.*?)</math>",
                   clean, body, flags=re.S)
 
 
-# A raised 2 or 3 standing directly on a unit of length is a power. The
-# recogniser writes "60,000 km<sup>2</sup>" exactly as it writes a note
-# call, and where the chapter had a note 2 the linker bound the unit to
-# it: ten square kilometres on the shelf pointed at somebody's citation,
-# and Small is Necessary's list of abbreviations ("ft² square feet")
-# would have. These five are not words, so nothing else can be meant; "in"
-# is one, and a raised 1 on "ft" in a table was a note mark, so neither is
-# taken. Set as the character, it is what the page prints and nothing a
-# linker looks at. (It is set once the page's own text layer has been
-# deferred to: see where build_epub calls this.)
+# A raised 2 or 3 on a unit of length is a power, not a note call: set as the
+# character so no linker binds it. "in" is a word and a raised 1 can be a
+# note mark, so neither is taken.
 _UNIT_POWER = re.compile(
     r"(?<![A-Za-z])(mm|cm|km|m|ft)<sup>\s*([23])\s*</sup>")
 
@@ -153,24 +121,14 @@ def set_unit_powers(body: str) -> str:
         lambda m: m.group(1) + ("²" if m.group(2) == "2" else "³"), body)
 
 
-# An equation set on its own line, written as MathML. The recogniser writes
-# it as TeX inside <math display="block">, which is no MathML at all: it
-# has no namespace, so every reading system showed the TeX, backslashes and
-# braces, 429 times in 14 books (two economics textbooks hold 288 of them).
-# MathML is part of EPUB 3 itself, and a reading system that draws pages
-# must draw it; pandoc, where it is installed, turns the TeX into MathML.
-# What it cannot parse (a recogniser's misreading, "P } d } r = P") and
-# every equation when pandoc is not there is set as its plain text inside
-# the same element, which draws as text everywhere. Either way the element
-# carries that text as its alttext, for a reader that speaks it.
+# Display equations: the recogniser's TeX in <math display="block"> has no
+# namespace, so readers show raw TeX. pandoc turns it into MathML; what it
+# cannot parse, or everything when pandoc is missing, is set as <mtext>.
+# The plain text also goes in alttext. pandoc's TeX annotation is dropped:
+# the build's word checks would count "frac" as a word.
 #
-# pandoc also keeps the TeX inside, as an annotation. It is left out here:
-# no reader shows it, and every check this pipeline makes of a built book
-# counts the words of its pages, where "frac" and "Delta" would be words.
-#
-# This is the last thing done to a page's text, after every decision has
-# been applied, so a decisions file made against a book built before it
-# still finds its words: the token stream it addresses is the TeX one.
+# Must be the last change to a page's text, after decisions are applied:
+# decisions files address the TeX token stream.
 MATHML_NS = "http://www.w3.org/1998/Math/MathML"
 
 
@@ -180,11 +138,9 @@ PANDOC_ENV = "CODICOLOGY_PANDOC"
 _SEPARATOR = "CODICOLOGYEQUATIONSEPARATOR"
 
 
-# Homebrew's pandoc before whatever PATH finds first. A Calibre-launched
-# build sees only the Homebrew directories, while a terminal's PATH can put
-# another pandoc ahead of them: anaconda ships one (2.2.3 here, from 2018),
-# and the shelf was built with it while the plugin found none at all. The
-# same book should get the same equations wherever it is built.
+# Homebrew's pandoc before PATH's: a Calibre-launched build sees only the
+# Homebrew directories, a terminal may find an older one first, and the same
+# book should get the same equations wherever it is built.
 _PREFERRED_PANDOC = ("/opt/homebrew/bin/pandoc", "/usr/local/bin/pandoc")
 
 
@@ -201,21 +157,16 @@ def _pandoc() -> "str | None":
 
 def _mathml_from_pandoc(texs: "list[str]") -> "list[str | None]":
     """Each TeX equation as the inside of a MathML <math> element, or None
-    where pandoc is not there or could not parse it. One pandoc for all,
-    where all of them can be told apart in what it gives back."""
+    where pandoc is missing or could not parse it."""
     exe = _pandoc()
     if not exe or not texs:
         return [None] * len(texs)
     return _in_batches(exe, list(texs))
 
 
-# A misread equation can run into the next. Pandoc 3 reads TeX until its
-# braces balance, so "\text{ cost of basket" with its brace never closed ran
-# on through the separator and the equation after it; Principles of
-# Macroeconomics came back five separators short, nothing could be paired,
-# and 103 equations that pandoc 2 had set as MathML went out as text. A
-# batch that does not come back in as many parts as went in is halved, down
-# to the single equation, which costs only itself.
+# Pandoc 3 reads TeX until braces balance, so an unclosed brace swallows the
+# separator and the next equation. A batch that comes back short is halved,
+# down to the single equation, so a bad one costs only itself.
 def _in_batches(exe: str, texs: "list[str]") -> "list[str | None]":
     out = _one_pandoc(exe, texs)
     if out is not None:
@@ -227,15 +178,11 @@ def _in_batches(exe: str, texs: "list[str]") -> "list[str | None]":
 
 
 def _one_pandoc(exe: str, texs: "list[str]") -> "list[str | None] | None":
-    """The equations through one pandoc, or None where its answer cannot be
-    divided among them (it failed, or a separator was swallowed)."""
+    """The equations through one pandoc run, or None if it failed or a
+    separator was swallowed."""
     import subprocess
-    # A bare $ is money ("AE = $300 + 0.8Y") to the recogniser and the end
-    # of the equation to pandoc, which then gives up on it: 35 of the 57
-    # equations it could not parse on the shelf. As \$ it is a dollar sign.
-    # A bare % is the same: a percentage to the recogniser ("=0.06=6%") and
-    # a comment to TeX, after which pandoc 3 has the rest of the equation as
-    # a comment too and gives it up. As \% it is a percent sign.
+    # Escape bare $ and %: to the recogniser they are money and percent, to
+    # pandoc the end of the math and a TeX comment.
     doc = f"\n\n{_SEPARATOR}\n\n".join(
         "$$" + re.sub(r"(?<!\\)([$%])", r"\\\1",
                       re.sub(r"\s+", " ", t).strip())
@@ -261,8 +208,9 @@ def _one_pandoc(exe: str, texs: "list[str]") -> "list[str | None] | None":
 
 
 def write_display_math(bodies: list) -> dict:
-    """Every display equation of the book as MathML (see MATHML_NS).
-    Returns how many were set by pandoc and how many as text."""
+    """Every display equation of the book as MathML (see MATHML_NS), in
+    place. Returns how many were set by pandoc and how many as text."""
+
     found = [(i, m) for i, b in enumerate(bodies)
              for m in _DISPLAY_MATH.finditer(b)]
     if not found:

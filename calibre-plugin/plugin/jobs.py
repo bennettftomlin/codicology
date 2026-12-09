@@ -1,15 +1,7 @@
 """
-The worker that a ThreadedJob runs.
-
-It receives complete argv lists rather than building them, which keeps it
-testable outside a GUI: the spike checks drive it with a stub that speaks
-the same --progress-json protocol, and the real pipeline is just different
-argv.
-
-Progress mapping: the pipeline reports each phase's own done/total, so a
-bar fed those fractions raw would sweep to 100% twice. Each phase gets a
-span of the bar instead, sized to how long it actually takes — OCR is the
-long pole by far.
+The worker that a ThreadedJob runs. It takes complete argv lists, so it can
+be tested with a stub speaking --progress-json. Each phase reports its own
+done/total, so each gets a span of the bar (SPANS) sized to its duration.
 """
 import subprocess
 
@@ -27,16 +19,9 @@ LABELS = {
 
 def _stage(out, key, argv, put, log, progress_at, label, timeout,
            abort=None):
-    """One post-conversion stage, contained: the conversion has already
-    succeeded by the time these run, and a stage that times out or dies
-    must degrade into its own report line — never into a failed job that
-    throws away a finished EPUB. A stop is one more way for a stage not
-    to finish, and is reported the same way.
-
-    Stoppable while it runs, not merely before it starts: these stages are
-    the long ones — an hour's ceiling on the adjudicator — and one already
-    under way when the user pressed Stop used to hold the plugin's
-    one-book-at-a-time guard until its own timeout expired."""
+    """One post-conversion stage, contained: a stage that times out, dies or
+    is stopped becomes its own report line, never a failed job that throws
+    away a finished EPUB. Stoppable while it runs, since these are long."""
     if abort is not None and abort.is_set():
         return
     put(progress_at, label)
@@ -91,12 +76,7 @@ def convert_worker(argv, verify_argv, adjudicate_argv, review_argv,
         elif kind == "error" and log is not None:
             log("ERROR: " + event.get("message", ""))
 
-    # The build's own flags. The pipeline marks anything worth a human
-    # eye with a leading [!] — a sparse contents parse, chapters the
-    # running heads describe that the nav lacked, folios out of order —
-    # and those lines used to live only in the job log, which nobody
-    # opens unless something already failed. Collected here so the
-    # completion dialog can show them.
+    # Lines the pipeline flags with [!], for the completion dialog.
     warnings = []
 
     def on_log(stream, text):
@@ -116,25 +96,19 @@ def convert_worker(argv, verify_argv, adjudicate_argv, review_argv,
            "review": None, "warnings": warnings}
 
     if verify_argv:
-        # verify's exit status is a verdict, not a failure: 0 is clean,
-        # 1 is "LOOK AT THIS", 2 is verify itself crashing. Anything else
-        # means it could not run.
+        # exit status is a verdict: 0 clean, 1 "LOOK AT THIS", 2 crashed
         _stage(out, "verify", verify_argv, put, log,
                0.97, "Checking the EPUB for holes", 600, abort)
 
     if adjudicate_argv:
-        # Slow on purpose: it re-reads the whole book with the witness
-        # engines. The record is why — every word the readers disagreed on,
-        # and which rule settled it — and it never changes the book.
+        # re-reads the whole book with the witnesses; never changes it
         _stage(out, "adjudicate", adjudicate_argv, put, log,
                0.98, "Adjudicating: re-reading with the witness engines",
                3600, abort)
 
     if (review_argv and out["adjudicate"] is not None
             and out["adjudicate"]["rc"] == 0):
-        # The record, rendered for a human's eyes: ink crops beside every
-        # disputed word. Geometry was recorded during adjudication, so
-        # this is mostly page rendering — minutes, not a re-read.
+        # mostly page rendering: geometry was recorded by adjudication
         _stage(out, "review", review_argv, put, log,
                0.99, "Rendering the review sheet", 1800, abort)
 

@@ -1,9 +1,6 @@
-"""The witness: what a classical reader with no language model, tesseract,
-finds on a page. It cannot invent, so its silence where the recogniser read
-paragraphs is evidence of invention, and its words are what a page about to
-be dropped as blank is held against. Every caller reaches it here
-(witness._classical_text), so a test that stands in for tesseract does so
-in one place.
+"""The witness: tesseract, a classical reader that cannot invent, so its
+silence is evidence of invention. Every caller reaches it here, so a test
+can stand in for tesseract in one place.
 """
 from __future__ import annotations
 
@@ -34,17 +31,9 @@ def _classical_text(page_path: str) -> "str | None":
 
 @functools.lru_cache(maxsize=None)
 def _classical_word_count(page_path: str, min_len: int = 2) -> "int | None":
-    """
-    How many words a classical OCR finds on the page, or None if unavailable.
-
-    Tesseract has no generator, so it cannot invent: on a blank or bleed-
-    through page it returns nothing at all — measured 0 words on every blank
-    verso, and exactly "TIHKAL The Continuation Epilogue" on the part-title
-    whose ghost text seeded a 91-word invention. That silence makes it a
-    witness against fabrication on pages with no text layer to consult. It
-    also goes silent on some REAL pages (a faded stamp, a dedication), so
-    its silence may only ever raise suspicion, never convict on its own.
-    """
+    """How many words tesseract finds on the page, or None if unavailable.
+    It also goes silent on some real pages, so silence may raise suspicion
+    but never convict on its own."""
     import shutil
     import subprocess
     if not shutil.which("tesseract"):

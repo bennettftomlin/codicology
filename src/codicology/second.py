@@ -1,30 +1,6 @@
-"""A second reader, for what the first one reads worst.
-
-The first reader gives a page its layout: blocks in reading order, each with
-a label and a box, which everything downstream stands on. It is also a
-generative model, and on three kinds of page it writes what is likely where
-it should write what is there: an equation's small figures and subscripts, a
-table of figures, and a line it cannot make out. Nothing classical can check
-it there. Tesseract does not read mathematics, and a scan has no text layer.
-
-A second generative reader of a different family can. Read side by side over
-twelve pages the first had got wrong, LightOnOCR-2 had the printed fraction
-where the first had dropped a digit from it in three equations, a system of
-equations whose subscripts the first had scrambled, the leading 1 of a dose,
-a ledger whose money columns the first had slid one cell over, a table that
-had lost three of its six columns, and Arabic the first had left out. It
-shared one of the first reader's mistakes (a power set in very small type).
-On handwriting both invent, and invent differently.
-
-So it does not replace anything. It has no layout to give, and it is a
-generative reader too: where the two differ and nothing else can say which
-is right, its word is no better than the first's. It reads the page once
-more, whole, the way it was trained to, and what it says is kept beside the
-first reading for the parts of the pipeline that can use a second opinion:
-the tables and equations of a build (pipeline.mend_tables, mend_equations),
-and the words two readers dispute (adjudicate.heard_by_the_readers). This
-module is the reader and its cache and nothing else: what is done with a
-second reading is decided there.
+"""A second reader (LightOnOCR-2), for what the first reads worst: equations,
+tables of figures, and lines it cannot make out. It reads each page whole and
+its reading is kept beside the first; what is done with it is decided elsewhere.
 
 The model is not part of this package. It is looked for at
 $CODICOLOGY_SECOND_MODEL / $CODICOLOGY_SECOND_MMPROJ, else as the two .gguf
@@ -52,26 +28,20 @@ MODEL_ENV = "CODICOLOGY_SECOND_MODEL"
 MMPROJ_ENV = "CODICOLOGY_SECOND_MMPROJ"
 DEFAULT_DIR = os.path.expanduser("~/.cache/codicology/second")
 
-# The long side the model's own card renders a page to. Larger costs time
-# and image tokens and reads no better; smaller loses the small type that is
-# the reason for asking.
+# The long side the model's own card renders a page to.
 PAGE_LONG_SIDE = 1540
-# A page of text is a few hundred tokens and a dense table two thousand. A
-# reading that reaches this has stopped reading and started repeating: the
-# handwritten letter it was tried on ran to the limit.
+# A reading that reaches this has started repeating.
 MAX_TOKENS = 4096
 START_TIMEOUT = 180
 READ_TIMEOUT = 600
-# A page that fails is a page; two running is the reader. After that it is
-# not asked again in this run, so a server that has stopped does not cost
-# ten minutes for every page still to come.
+# After this many failed pages running the reader is not asked again in this
+# run, so a stopped server does not cost a timeout per page.
 FAILURES_BEFORE_DOWN = 2
 
 
 class ReaderUnavailable(RuntimeError):
-    """The second reader could not be asked: its server did not start, or
-    did not answer. That is not a reading and not the absence of one, and
-    nothing is to be remembered about the page on the strength of it."""
+    """The second reader could not be asked. Not a reading and not the
+    absence of one: nothing is to be remembered about the page from it."""
 
 
 def model_files(directory: "str | None" = None, model_env: str = MODEL_ENV,
@@ -106,8 +76,7 @@ class SecondReader:
     """LightOnOCR behind a llama-server of its own, started on first use."""
 
     name = NAME
-    # What a reader of another kind changes (third.py): what it is asked
-    # beside the picture, and whether the picture is brought to a size.
+    # Overridden by third.py: the text prompt, and whether the picture is resized.
     prompt: "str | None" = None
     long_side: "int | None" = PAGE_LONG_SIDE
     max_tokens = MAX_TOKENS
@@ -184,10 +153,9 @@ class SecondReader:
 
     def read(self, image, prompt: "str | None" = None,
              max_tokens: "int | None" = None) -> "str | None":
-        """The page as the second reader writes it (markdown, with TeX for
-        mathematics and HTML for tables), or None where it read on to the
-        limit without stopping, which it will do again and so is an answer
-        of a kind. ReaderUnavailable where it could not be asked at all."""
+        """The page as markdown (TeX for mathematics, HTML for tables), or None
+        where it read on to the limit. ReaderUnavailable where it could not be
+        asked at all."""
         if self.down:
             raise ReaderUnavailable(self.down)
         try:
@@ -235,8 +203,8 @@ class SecondReader:
 
 
 class SecondCache:
-    """Second readings, kept beside the first reader's cache and filed
-    under the same page names."""
+    """Second readings, kept beside the first reader's cache under the same
+    page names."""
 
     def __init__(self, path: str, tag: str = NAME):
         self.path, self.tag = path, tag
@@ -257,8 +225,8 @@ class SecondCache:
         return stem + suffix
 
     def get(self, key: str):
-        """The reading filed under this page: a string, or None where the
-        reader was asked and gave none; KeyError where it was never asked."""
+        """A string, or None where the reader was asked and gave none;
+        KeyError where it was never asked."""
         return self.pages[key]
 
     def put(self, key: str, text: "str | None") -> None:
@@ -293,8 +261,7 @@ def tables(reading: str) -> "list[str]":
 
 
 def plain_words(reading: str) -> str:
-    """The reading with its markup taken off: what it says, for comparing
-    word against word with another reading."""
+    """The reading with its markup taken off, for comparing word by word."""
     t = _TABLE.sub(lambda m: " " + re.sub(r"<[^>]+>", " ", m.group(0)) + " ",
                    reading or "")
     t = re.sub(r"<[^>]+>", " ", t)

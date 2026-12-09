@@ -1,14 +1,8 @@
 """
-Codicology OCR — a Calibre plugin.
-
-Hands a book's PDF to the codicology pipeline and files the resulting EPUB
-back into the library. The pipeline itself is NOT bundled: it needs torch
-and OpenCV, which have no wheels for the Python 3.14 Calibre embeds, so it
-lives in its own environment and is driven as a subprocess.
-
-Phase 1: real conversions, one book at a time. The environment is supplied
-by hand — the configured path, or a probe of the usual places; the setup
-wizard that builds one arrives in Phase 2.
+Codicology OCR, a Calibre plugin: hands a book's PDF to the codicology
+pipeline and files the EPUB back into the library. The pipeline is not
+bundled (torch and OpenCV have no wheels for Calibre's Python), so it runs
+from its own environment as a subprocess.
 """
 from calibre.customize import InterfaceActionBase
 

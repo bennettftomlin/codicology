@@ -1,11 +1,6 @@
 """
-The pre-flight dialog: everything worth knowing before committing hours.
-
-It shows the cost side (page count, whether an OCR cache makes this a
-cheap rebuild) and the choice side (the options that change what gets
-built). Doctor's warnings surface here too — this is the moment someone
-decides whether to start a long job, so this is where "an NVIDIA card is
-present but idle" belongs, per the plan's GPU notice.
+The pre-flight dialog: the cost of a build (pages, whether a cache makes it
+cheap), doctor's warnings, and the options that change what gets built.
 """
 import os
 
@@ -114,11 +109,7 @@ class PreflightDialog(QDialog):
         self.keep_blank.setChecked(bool(prefs["keep_blank_pages"]))
         form.addRow(self.keep_blank)
 
-        # Per-run, not a preference: the standing answer lives in the
-        # plugin's settings, and this is for the build where it differs.
-        # The rebuild that applies a reviewed decisions file is exactly
-        # that build — the record was made before the review, and making
-        # it again costs the same minutes to say the same thing.
+        # Per-run, not a preference: the standing answer is in the settings.
         self.adjudicate = QCheckBox("Re-read with the witnesses and make a "
                                     "new dispute record")
         self.adjudicate.setChecked(bool(prefs["adjudicate_after_build"])
@@ -129,10 +120,7 @@ class PreflightDialog(QDialog):
             "decisions does not change what the readers saw.")
         form.addRow(self.adjudicate)
 
-        # Asked here, book by book, because it is worth its time on a scan
-        # and hardly on a born-digital book, where the PDF's own text
-        # already settles most disputed words. Only the record above uses
-        # it, so it waits on that box.
+        # Only the record above uses it, so it follows that box.
         self.second_votes = QCheckBox(
             "Give the second reader a vote in the dispute record")
         self.second_votes.setToolTip(
@@ -192,16 +180,13 @@ class PreflightDialog(QDialog):
         }
         for key, value in opts.items():
             prefs[key] = value
-        # kept as it was where the box could not be ticked: a machine
-        # without the model must not turn the preference off for good
+        # a machine without the model must not turn the preference off
         opts["second_reader"] = self.second_reader.isChecked()
         if self.second_reader.isEnabled():
             prefs["second_reader"] = opts["second_reader"]
-        # deliberately not persisted: a build that skipped the record
-        # should not quietly make every later build skip it too
+        # not persisted: one skipped record should not skip every later one
         opts["adjudicate"] = self.adjudicate.isChecked()
-        # remembered as last chosen; left as it was where the box could
-        # not be ticked (no model, or no record being made)
+        # persisted only where the box could be ticked
         opts["second_reader_votes"] = self.second_votes.isEnabled() \
             and self.second_votes.isChecked()
         if self.second_votes.isEnabled():

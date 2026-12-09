@@ -1,23 +1,10 @@
-"""Pages bound into the files a reader turns through, and taken apart again.
+"""Pages bound into chapter files, and taken apart again.
 
-The pipeline works a page at a time, and so does everything that checks it:
-page N of the book is page N of the PDF, which is what lets a reading be held
-against its ink. Written out that way, one file to a page, a reading system
-starts a new screen at every printed page, and a printed page ends where the
-paper ran out: of 37,359 page turns in 148 books of one shelf, 18,663 fall
-inside a sentence.
-
-So the pages are bound. bind() lays a run of pages end to end as one flow,
-the chapter a reader turns through. Where a paragraph runs over the page it
-is one paragraph again, with the place the page turned marked inside it.
-What stood at the foot of the page it began on (its footnotes, a figure set
-at the bottom) and at the head of the next would have fallen in the middle
-of the sentence, and is held until the paragraph ends.
-
-Nothing is lost by it. Every page's start is marked, the printed page number
-stays where the page begins, and unbind() takes a bound file apart into the
-pages it was made of, so that the checks go on reading pages. page_bodies()
-does that for a whole book, whichever way it was written.
+bind() lays a run of pages end to end as one flow. A paragraph split by a
+page turn is rejoined with the turn marked inside it; what stood between
+(footnotes, a figure at the foot or head) is held until the paragraph ends.
+unbind() gives back the exact pages, so checks keep reading pages;
+page_bodies() does that for a whole book, bound or not.
 
 The marks, all in the flow and none of them shown:
 
@@ -33,13 +20,8 @@ The marks, all in the flow and none of them shown:
         the same, where the page before ended "con-" and this one began
         "centration,": the hyphen the printer put there is left out
     <span class="pg pg-joined pg-hyphen" id="page-0123"></span>
-        as books were bound on 11 and 12 November 2026: the mark at the
-        break itself, inside the word. Still read; no longer written.
-
-A page's mark never stands inside a word. Where the paper ran out in the
-middle of one, a reader's page begins with the next whole word, as it does
-in a book whose printer broke no word there; a reading system that shows
-page numbers, or speaks them, does so between two words.
+        an older form, the mark inside the word. Still read; no longer
+        written: a mark never stands inside a word.
     <div class="pg-held" data-page="0122">…</div>
         what closed page 122 after the paragraph that runs on from it
     <div class="pg-led" data-page="0123">…</div>
@@ -72,40 +54,33 @@ _FOLIO = re.compile(r'\s*<span\b[^>]*epub:type="pagebreak"[^>]*'
 
 _TAG = re.compile(r"<(/?)([A-Za-z][A-Za-z0-9:]*)\b([^<>]*?)(/?)>")
 _VOID = {"hr", "br", "img", "meta", "link", "input", "col", "wbr"}
-# What a printer sets at the head or the foot of a page because that is
-# where there was room, and a sentence runs round.
+# Set at a page's head or foot where there was room; a sentence runs round.
 _FLOATS = {"figure", "table"}
-# What begins a line of its own. White space beside one of these says
-# nothing; between two things that stand in a line it is a space.
+# Block elements. White space beside one is nothing; between two inline
+# things it is a space.
 _BLOCK = {"p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "dl",
           "table", "figure", "blockquote", "hr", "pre", "section", "aside"}
 
-# A paragraph that has ended says so. The mark of a note after its stop is
-# not part of the sentence ("…transfers.32").
+# A note mark after the stop is not part of the sentence ("…transfers.32").
 _NOTE_MARKS = re.compile(r"(?:\s*<sup\b[^>]*>(?:(?!</sup>).)*</sup>)+\s*$",
                          re.S)
 _ENDS_A_SENTENCE = re.compile(r"[.!?…:;][”’\"')\]]*\s*$")
-# …and so does one whose note mark was read as a plain figure after the
-# stop ("…or aktivix.6"), which a decimal ("2.9 | million votes") is not.
+# …nor one read as a plain figure after the stop, which a decimal is not.
 _NOTE_AFTER_STOP = re.compile(r"(?<!\d)[.!?…][”’\"')\]]*\s*\d{1,3}$")
 _CAPTION = re.compile(
     r"\s*(?:(?:Fig(?:ure|\.)|FIG(?:URE|\.)|Table|TABLE|Plate|PLATE|Exhibit|"
     r"EXHIBIT|Chart|CHART|Map|MAP|Box|BOX|Illustration)\s*"
     r"(?:[A-Z]?\d|[IVXLC]+\b|[A-Z]\b)"
     r"|(?:Sources?|SOURCES?|Notes?|NOTES?|Credits?|Photo(?:graph)?s?)\s*:)")
-# "Cover design: Hatim Eujayl", "Credit: AP Images/Ng Han Guan": a label
-# and after it nothing that begins with a small letter.
+# A label and then nothing lowercase: "Credit: AP Images/Ng Han Guan".
 _LABEL_AND_NAMES = re.compile(r"[A-Z][\w ]{0,30}:\s+(?:[^a-z\s]\S*\s*)+$")
-# A word the printer broke at the foot of the page, and what takes it up.
-# Letters of any alphabet, accented ones too: "Égyp-" | "tian" is one word
-# as surely as "Egyp-" | "tian".
+# A word broken at the foot of the page (any alphabet), and what takes it up.
 _BROKEN_WORD = re.compile(r"([^\W\d_]+)-$")
 _REST_OF_WORD = re.compile(r"(?:(?=[^\W\d_])[^A-ZÀ-ÞĀ-Ž\u0391-\u03a9\u0410-\u042f])+")
 # …and all of it, with whatever is set close against it: "centration,".
 _REST_OF_TOKEN = re.compile(r"[^\s<]*")
-# A paragraph that stops without a stop, taken up by a capital or a figure:
-# "…except in | Canton on the Pearl River" is one sentence, and so is a line
-# of verse followed by the next. Prose is told from the rest by its length.
+# A paragraph ending without a stop may run on into a capital or a figure
+# ("…except in | Canton") only if it is this long: shorter may be verse.
 PROSE_WORDS = 12
 
 
@@ -114,9 +89,8 @@ def _strip(markup: str) -> str:
 
 
 def blocks(body: str) -> "list[tuple[str, str]]":
-    """A body's pieces at its top level, in order: (tag, markup), the tag ""
-    for text that stands in no element. White space alone is a piece (a
-    space) only between two things that stand in a line, where it is one."""
+    """A body's top-level pieces as (tag, markup), tag "" for loose text.
+    White space is a piece (a space) only between two inline things."""
     out, depth, start, name, pos = [], 0, 0, "", 0
     for m in _TAG.finditer(body):
         closing, tag, void = m.group(1), m.group(2).lower(), \
@@ -147,8 +121,7 @@ def blocks(body: str) -> "list[tuple[str, str]]":
 
 
 def _feet_like(below: str) -> bool:
-    """Whether what follows a rule is the page's notes and not the next
-    section of its text: it opens on a note, by its mark or its link."""
+    """Whether what follows a rule opens on a note, so is the page's notes."""
     first = re.search(r"<(p|ol|ul|table|figure|blockquote|h[1-6])\b[^>]*>",
                       below)
     if first is None or first.group(1) not in ("p", "ol", "ul"):
@@ -156,8 +129,7 @@ def _feet_like(below: str) -> bool:
     if 'id="fn-' in below or 'id="note-' in below:
         return True
     return bool(re.match(
-        # a note's number, not the start of a year: "1944 was a hard year"
-        # after a rule is the next section of the text
+        # a note's number, not a year
         r"<p[^>]*>\s*(?:<sup>\s*)?(?:<a[^>]*>)?\s*(?:\*{1,2}|†|‡|"
         r"\d{1,3}(?!\d)[.)]?)"
         r"\s*(?:</a>)?\s*(?:</sup>)?\s*\S", below[first.start():]))
@@ -165,8 +137,7 @@ def _feet_like(below: str) -> bool:
 
 def _parts(body: str) -> "tuple[str, list, list]":
     """A page as (the page number at its head, its blocks, its feet)."""
-    # with the white space after it: before a thing that stands in a line
-    # (an equation set as text) it is a space, and is kept as one
+    # with the white space after it, which may be a space before inline text
     m = re.match(r"(?:%s)*\s*" % _FOLIO.pattern, body)
     head, rest = body[:m.end()], blocks(body[m.end():])
     feet: list = []
@@ -202,25 +173,23 @@ def _runs_on(a: str, b: str, hopped: bool) -> bool:
         return False            # "social media 118, 119": an entry, not prose
     if taken_up[0].islower():
         return True
-    # a capital, a figure, a quotation mark: only where nothing was hopped
-    # over, the paragraph is prose, and it stops on a small word or a comma
+    # a capital, figure or quote: only if nothing was hopped over, it is
+    # prose, and it stops on a small word or a comma
     return (not hopped and words >= PROSE_WORDS
             and bool(re.search(r"(?:[a-z]{2,}|,)$", said)))
 
 
 def book_words(bodies) -> set:
-    """Every word a book uses, folded: with the dictionary, what says that
-    "con-" and "centration" are one word."""
+    """Every word a book uses, folded, for judging words broken at a page."""
     from .adjudicate import fold_word
     return {fold_word(w) for b in bodies
             for w in re.findall(r"[A-Za-z][A-Za-z'’]*", _strip(b))}
 
 
 def _one_word(said: str, b: str, words) -> bool:
-    """Whether the page ended inside a word, which the next page finishes:
-    the two halves make a word of the dictionary's or of the book's own. A
-    compound the printer happened to break at its hyphen (self- | control)
-    makes neither, and keeps its hyphen."""
+    """Whether the page ended inside a word the next page finishes: the
+    halves join into a dictionary or book word. A compound (self- | control)
+    does not, and keeps its hyphen."""
     first, rest = _BROKEN_WORD.search(said), _REST_OF_WORD.match(b)
     if not first or not rest:
         return False
@@ -259,9 +228,8 @@ def _pending(page: int, rest: list, feet: list) -> "tuple[list, dict | None]":
 
 def bind(pages: "list[tuple[int, str]]", words=None) -> str:
     """The pages of one file as one flow. `pages` is (page index, body) in
-    reading order; unbind() of the result gives them back. `words` is the
-    book's own vocabulary (book_words), which with the dictionary settles
-    whether a word broken at the foot of a page is one word."""
+    reading order; unbind() of the result gives them back. `words` is
+    book_words(), for judging words broken across a page."""
     out: list = []
     pending: "dict | None" = None
 
@@ -278,21 +246,18 @@ def bind(pages: "list[tuple[int, str]]", words=None) -> str:
         if t is None:
             if pending is not None:
                 close(pending)
-            # on a line of its own: two pages of loose text must not run
-            # together where the one ends and the other begins
+            # on a line of its own, so loose text on two pages does not run
+            # together
             out.append(("\n" if out else "") + MARK % page + head)
         else:
             a, b = pending["a"], rest[t][1]
             said, rest_b = a[:-len("</p>")].rstrip(), b[len("<p>"):].lstrip()
             one_word = _one_word(said, rest_b, words)
-            # a dash set close against its word takes the next close
-            # against itself; one with a space before it has one after
+            # a dash set close takes the next word close too
             close_set = one_word or bool(re.search(r"\S[-—–/]$", said))
             if one_word:
                 said = said[:-1]            # the printer's hyphen
-            # Where the page turned inside a word, its mark goes after
-            # the word: a page begins with a whole one. A dash between two
-            # words is between two words already.
+            # Where the page turned inside a word, the mark goes after it.
             in_a_word = one_word or bool(re.search(r"\S[-/]$", said))
             rest_of_it = _REST_OF_TOKEN.match(rest_b).group(0) \
                 if in_a_word else ""
@@ -400,8 +365,7 @@ def page_bodies(epub) -> "dict[int, str]":
         for n in z.namelist():
             m = PAGE_FILE.match(n)
             if m:
-                # 'replace': one malformed byte in one file must cost that
-                # page's words and not the whole reading
+                # 'replace': a bad byte costs that page, not the whole book
                 out[int(m.group(1))] = body_of(
                     z.read(n).decode("utf-8", "replace"))
             elif BOUND_FILE.match(n):
@@ -416,11 +380,9 @@ def page_bodies(epub) -> "dict[int, str]":
 def plan_files(pages: "list[tuple[int, str]]", starts: "set[int]",
                most: int = 60, weight: int = 300_000
                ) -> "list[list[tuple[int, str]]]":
-    """The pages divided into the files of the book. A file begins where a
-    chapter does (`starts`, by page index), and a chapter that would be a
-    file of more than `most` pages or `weight` characters is cut where a
-    page ends its paragraph: a reading system lays a whole file out before
-    it shows any of it."""
+    """The pages divided into files. A file begins at a chapter (`starts`,
+    page indices); one over `most` pages or `weight` characters is cut where
+    a page ends its paragraph, since readers lay out a whole file at once."""
     files: list = []
     pending: "dict | None" = None
     size = 0
@@ -435,8 +397,7 @@ def plan_files(pages: "list[tuple[int, str]]", starts: "set[int]",
         files[-1].append((page, body))
         size += len(body)
         if runs_on:
-            # as bind() will have it: the paragraph is still open, or not,
-            # by how the part of it on this page ends
+            # as bind() will join it, so _pending sees the joined paragraph
             t = _join(pending, rest)
             rest = [("p", pending["a"][:-len("</p>")] + " "
                      + rest[t][1][len("<p>"):])] + rest[t + 1:]
@@ -445,9 +406,7 @@ def plan_files(pages: "list[tuple[int, str]]", starts: "set[int]",
 
 
 def relink(markup: str, file_of: "dict[int, str]") -> str:
-    """Links written to a page's own file, pointed at the file the page is
-    bound into. A link to a page and nothing on it goes to where the page
-    begins, which for the page a file opens with is the file."""
+    """Point links to a page's file at the bound file holding the page."""
     def to(m: "re.Match") -> str:
         page = int(m.group(2))
         name = file_of.get(page)
@@ -475,21 +434,18 @@ _NOT_A_CHAPTER = re.compile(r"Page \d+$")
 
 
 def _norm(body: str) -> str:
-    """A page's markup less the white space that says nothing: between its
-    blocks, and at the edges of them."""
+    """A page's markup without insignificant white space, for comparing."""
     s = re.sub(r"\s+", " ", body)
     return re.sub(r" ?(</?(?:%s)\b[^>]*>) ?" % _BLOCKISH, r"\1", s).strip()
 
 
 def same_pages(a, b) -> bool:
-    """Whether two readings of a book's pages are the same pages."""
     return [(p, _norm(x)) for p, x in a] == [(p, _norm(x)) for p, x in b]
 
 
 def _lines(flow: str) -> str:
-    """A flow with each of its blocks on a line of its own, for whoever
-    opens the file. Only beside a block: a new line between two things
-    that stand in a line would be a space between them."""
+    """A flow with each block on its own line. Only beside a block: between
+    inline things a new line would be a space."""
     out, last = [], None
     for tag, piece in blocks(flow):
         if last is not None and (last in _BLOCK or tag in _BLOCK):
@@ -507,10 +463,9 @@ def _span(xhtml: str) -> "tuple[int, int]":
 
 
 def toc_starts(nav: str) -> "dict[int, str]":
-    """{page index: title} for the entries of a book's contents that begin
-    a chapter: its top level, and the entries under a heading that has no
-    page of its own (a Part). A contents that is only a list of the pages
-    names none."""
+    """{page index: title} for contents entries that begin a chapter: the
+    top level, and entries under a heading with no page of its own (a
+    Part). "Page N" entries are not chapters."""
     import xml.etree.ElementTree as ET
     xh, ep = "{http://www.w3.org/1999/xhtml}", "{http://www.idpf.org/2007/ops}"
     try:
@@ -585,10 +540,8 @@ def _rewrite(zin: zipfile.ZipFile, out: str, changed: dict, gone: set,
     try:
         with zipfile.ZipFile(out + ".tmp", "w") as zout:
             for info in zin.infolist():
-                # Each entry goes back under its own record: its date, its
-                # mode, its compression (mimetype first and stored, as the
-                # EPUB contract has it), so that what changed can be read
-                # off the files.
+                # Each entry keeps its own record (date, mode, compression;
+                # mimetype first and stored, as EPUB requires).
                 for name, (where, data) in added.items():
                     if where == info.filename:
                         new = zipfile.ZipInfo(name, date_time=info.date_time)
@@ -606,8 +559,7 @@ def _rewrite(zin: zipfile.ZipFile, out: str, changed: dict, gone: set,
 
 
 def _text(z: zipfile.ZipFile, name: str) -> str:
-    """A member the binding is about to rewrite, read strictly: one it
-    cannot read exactly is one it must not write."""
+    """A member to be rewritten, read strictly."""
     try:
         return z.read(name).decode("utf-8")
     except KeyError:
@@ -618,11 +570,9 @@ def _text(z: zipfile.ZipFile, name: str) -> str:
 
 # ── where the reader had got to ──────────────────────────────────────────────
 #
-# A reading system remembers a place as a file of the spine and steps into
-# it. Bound, the files are other files; the place is carried by the page it
-# was on, to where that page now begins, which is less than a page from
-# where it was. Calibre keeps one in the book itself (and others in its
-# library, which carried() serves).
+# A reading position (a CFI into a spine file) is carried by its page, to
+# where that page now begins. Calibre keeps positions in the book itself and
+# in its library (carried() serves the latter).
 
 BOOKMARKS = "META-INF/calibre_bookmarks.txt"
 _CFI = re.compile(r"epubcfi\(/(\d+)((?:/[^)]*)?)\)")
@@ -636,9 +586,8 @@ def _spine_names(z: zipfile.ZipFile) -> list:
 
 
 def _page_marks(doc: str) -> list:
-    """(page, (which child of the body, which child of that)) for each
-    place a page begins in a bound file, in order; the second is 0 for a
-    page that begins between two blocks."""
+    """(page, (body child, grandchild)) for each page start in a bound file,
+    in order; grandchild is 0 for a page beginning between two blocks."""
     import xml.etree.ElementTree as ET
     out = []
     try:
@@ -693,9 +642,8 @@ def page_places(z: zipfile.ZipFile) -> dict:
 
 
 def _where(z: zipfile.ZipFile, cfi: str, spine: list):
-    """What a remembered place is a place in: ("page", its index), or for a
-    file that is no page (the contents) ("file", its name, the steps into
-    it), which binding does not change. None for one that cannot be told."""
+    """("page", index), or ("file", name, steps) for a non-page file such
+    as the contents; None if it cannot be told."""
     m = _CFI.match(cfi or "")
     if not m or int(m.group(1)) % 2 or not 0 < int(m.group(1)) // 2 <= len(spine):
         return None
@@ -715,9 +663,8 @@ def _there(z: zipfile.ZipFile, wheres: list) -> list:
 
 
 def carried(before: str, after: str, places: list) -> list:
-    """Places remembered in the book at `before`, as places in the same
-    book written the other way at `after`: the start of the page each was
-    on. None for one that cannot be told."""
+    """Positions in the book at `before`, as the start of the same page in
+    the rebound book at `after`. None for one that cannot be told."""
     with zipfile.ZipFile(before) as z:
         spine = _spine_names(z)
         wheres = [_where(z, c, spine) for c in places]
@@ -726,9 +673,8 @@ def carried(before: str, after: str, places: list) -> list:
 
 
 def _remembered(raw: str) -> "tuple[list, object]":
-    """The places in a book's own bookmarks file, and what puts new ones
-    back: (places, put), where put(new places) is the file again. Calibre
-    has written the file two ways."""
+    """(places, put) from a book's Calibre bookmarks file, where put(new
+    places) returns the file again. Calibre has written it two ways."""
     if raw.startswith("encoding=json+base64:"):
         rows = json.loads(base64.b64decode(raw.partition(":")[2]))
         if not isinstance(rows, list):
@@ -738,9 +684,8 @@ def _remembered(raw: str) -> "tuple[list, object]":
                 and isinstance(r.get("pos"), str)]
 
         def put(new: list) -> str:
-            # a place that cannot be told is taken out: left in, it would
-            # be a place in some other part of the book. Every other row
-            # is Calibre's and goes back as it came.
+            # a place that cannot be told is dropped: left in, it would
+            # point elsewhere. Other rows go back as they came.
             lost = {id(r) for r, cfi in zip(mine, new) if cfi is None}
             for r, cfi in zip(mine, new):
                 if cfi is not None:
@@ -769,8 +714,7 @@ def _remembered(raw: str) -> "tuple[list, object]":
 
 
 def _carry_bookmarks(z: zipfile.ZipFile):
-    """What the book remembers of its reader, read before it is rewritten:
-    (what each place is a place in, put) or None."""
+    """The book's bookmarks, read before rewriting: (wheres, put) or None."""
     if BOOKMARKS not in z.namelist():
         return None
     try:
@@ -796,14 +740,11 @@ def _put_bookmarks(out: str, remembered) -> int:
 
 
 def bind_epub(path: str, out: "str | None" = None, most: int = MOST) -> dict:
-    """A book written a file to a page, written again with its pages bound
-    into chapters. Nothing but the files changes: every page's text, its
-    printed number and what links to it are where they were, and
-    page_bodies() of the result is page_bodies() of what it was given.
+    """Rewrite a page-per-file book with its pages bound into chapters;
+    page_bodies() of the result equals that of the input.
 
-    Raises CannotBind, and writes nothing, for a book it will not answer
-    for: one whose pages would not come apart again exactly, or that has
-    one name on two pages of a file."""
+    Raises CannotBind, writing nothing, if pages would not come apart again
+    exactly or an id would repeat within a file."""
     out = out or path
     with zipfile.ZipFile(path) as z:
         pkg = _Package(z)
@@ -871,8 +812,8 @@ def bind_epub(path: str, out: "str | None" = None, most: int = MOST) -> dict:
         for n, t in others.items():
             changed[n] = relink(t, file_of).encode("utf-8")
 
-        # the package: one item and one place in the spine for each file,
-        # where its first page's were
+        # the package: one item and spine entry per file, where its first
+        # page's were
         opens = {first for first, _ in flows}
         said: dict = {}         # what the package says of a file's pages
         for m, a in pkg.items:
@@ -889,9 +830,7 @@ def bind_epub(path: str, out: "str | None" = None, most: int = MOST) -> dict:
             if page not in opens:
                 cuts.append((m.start(), m.end(), ""))
                 continue
-            # the first page's item, under the file's name; whatever any of
-            # the file's pages was said to hold (mathematics, a script),
-            # the file holds
+            # the file takes the union of its pages' properties
             item = re.sub(r'\bhref="[^"]*"', 'href="ch_%04d.xhtml"' % page,
                           m.group(0), count=1)
             props = " ".join(sorted(said.get("ch_%04d.xhtml" % page, ())))
@@ -913,8 +852,7 @@ def bind_epub(path: str, out: "str | None" = None, most: int = MOST) -> dict:
 
 
 def unbind_epub(path: str, out: "str | None" = None) -> dict:
-    """A bound book written again a file to a page, as the build first
-    wrote it."""
+    """Rewrite a bound book a file to a page, as the build first wrote it."""
     out = out or path
     with zipfile.ZipFile(path) as z:
         pkg = _Package(z)
@@ -923,9 +861,8 @@ def unbind_epub(path: str, out: "str | None" = None) -> dict:
             raise CannotBind("it is not bound")
         text = {name: _text(z, name) for _, name, _ in bound}
         groups = {name: unbind(body_of(text[name])) for name in text}
-        # A bound file: the page it opens with. A name in a bound file:
-        # the page it is on. By file, because a name need only be the one
-        # of its kind in its file, and a link names the file it means.
+        # file -> its first page; (file, id) -> the page the id is on. Keyed
+        # by file because ids are unique only within a file.
         home: dict = {}
         for _, name, _ in bound:
             short = name[len(pkg.base):]
@@ -939,8 +876,7 @@ def unbind_epub(path: str, out: "str | None" = None) -> dict:
         def back(markup: str) -> str:
             def to(m: "re.Match") -> str:
                 frag = (m.group(3) or "")[1:]
-                # a name that is on no page of the file led nowhere before,
-                # and goes on leading to the file
+                # an id on no page still leads to the file
                 page = home.get((m.group(2), frag), home.get(m.group(2))) \
                     if frag else home.get(m.group(2))
                 if page is None:
@@ -994,11 +930,9 @@ def unbind_epub(path: str, out: "str | None" = None) -> dict:
 
 
 def rebind_epub(path: str, out: "str | None" = None) -> dict:
-    """A bound book's files bound again from their own pages, by the rules
-    as they now are. The files, their names, the package and the contents
-    are what they were; a file is rewritten only where the binding of its
-    pages comes out differently, and only if it still comes apart into the
-    pages it held."""
+    """Rebind a bound book's files from their own pages under the current
+    rules. Files, names and package stay; a file is rewritten only if its
+    binding changes and it still comes apart into the same pages."""
     out = out or path
     stats = {"files": 0, "changed": 0, "pages": 0}
     with zipfile.ZipFile(path) as z:
@@ -1032,9 +966,9 @@ def rebind_epub(path: str, out: "str | None" = None) -> dict:
 
 
 def rewrite_pages(path: str, out: str, change) -> int:
-    """The book written again with some of its pages changed, whichever
-    way it is laid out. `change(page index, body)` returns the page's new
-    body, or None to leave it; the number of pages changed is returned."""
+    """Rewrite the book, bound or not, with `change(page index, body)`
+    returning a page's new body or None. Returns pages changed."""
+
     n = 0
     with zipfile.ZipFile(path) as z:
         changed = {}

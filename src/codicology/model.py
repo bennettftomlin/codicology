@@ -1,6 +1,6 @@
-"""What a page's reading is made of. Today one PageItem per block in reading
-order, as the reader and the cache hold it; and the typed Page and Block the
-assembly half is moving onto.
+"""What a page's reading is made of: one PageItem per block in reading order,
+as the reader and the cache hold it, and the typed Page and Block the assembly
+half is moving onto.
 """
 from __future__ import annotations
 
@@ -15,50 +15,28 @@ class PageItem(NamedTuple):
     html: str = ""
     figure: Image.Image | None = None
     is_caption: bool = False
-    # A running head or foot. Kept rather than dropped, because the folio audit
-    # needs exactly this text and the recognition here — full resolution, full
-    # page context — is the best reading the pipeline will ever have of it. It
-    # never reaches the book's body; every consumer of page items filters it.
+    # A running head or foot: kept for the folio audit, never in the body.
+    # Every consumer of page items must filter it.
     is_furniture: bool = False
-    # Where the block sits on its page, as fractions of the page's own size
-    # (x0, y0, x1, y1). Fractions, not pixels, so the record survives any
-    # raster scale a consumer works at. None on entries cached before
-    # geometry was kept — those can still build an EPUB, just not a
-    # positioned text layer.
+    # (x0, y0, x1, y1) as fractions of the page's size, not pixels. None on
+    # old cache entries.
     box: tuple | None = None
-    # What the model reported about its own certainty for this block. Kept
-    # because it costs nothing to keep and cannot be recovered later; whether
-    # it is worth anything as a guard is an empirical question, and one that
-    # cannot even be asked while the number is being discarded.
+    # The model's own certainty for this block.
     conf: float | None = None
-    # The layout model's own name for the block — Footnote, Formula,
-    # SectionHeader, TableOfContents, Handwriting, Text… — kept verbatim
-    # because every one of those is an assertion some heuristic here
-    # re-derives from shape. None on entries cached before labels were
-    # kept, and every consumer must treat None as "label unknown",
-    # never as "label Text".
+    # The layout model's label (Footnote, SectionHeader, ...), verbatim. None
+    # on old cache entries: treat it as "unknown", never as "Text".
     label: "str | None" = None
-    # The page itself, standing where its words would have: what a page is
-    # given when what was read from it is not fit to print. Never cached;
-    # it is decided each time the page is assembled.
+    # The page image stands in for unprintable text. Never cached; decided at
+    # each assembly.
     whole_page: bool = False
 
 
 # ── a page as the assembly half receives it ──────────────────────────────────
 #
-# The reading half has always known, of every block, the layout's name for
-# it, where it stands and how sure the recogniser was, and then joined each
-# page into one string of markup for the assembly half, which re-derived by
-# pattern what that string no longer said: which paragraphs are footnotes,
-# where a running head stood, which table is which. A Page is that page
-# before it is joined: its blocks in reading order, each as the markup it
-# contributes and what the reading knew of it, and the furniture set aside
-# from it. Its rendering is the string the assembly half has always had.
-#
-# A block's kind is the label in the words the assembly half will ask in;
-# the label itself is kept verbatim beside it. "rule" is the line the build
-# itself draws above a page's footnotes where the layout named them and
-# the recogniser drew none.
+# A Page is a page before it is joined into one string: its blocks in reading
+# order with what the reading knew of each, and its furniture set aside.
+# "rule" is a kind the build adds: the line above footnotes the layout named
+# but the recogniser drew none for.
 KIND_OF_LABEL = {
     "Footnote": "footnote", "SectionHeader": "heading", "PageHeader": "furniture",
     "PageFooter": "furniture", "Table": "table", "Form": "form",
@@ -70,9 +48,6 @@ KIND_OF_LABEL = {
 
 
 def kind_of(item: PageItem) -> str:
-    """The kind of block a reading's item makes: a figure where it holds one,
-    furniture where it was set aside as such, else what its label says, and
-    "text" where it has no label the build knows."""
     if item.figure is not None or item.whole_page:
         return "figure"
     if item.is_furniture:
@@ -82,9 +57,8 @@ def kind_of(item: PageItem) -> str:
 
 @dataclass
 class Block:
-    """One piece of a page's body: the markup it contributes, and what the
-    reading knew of it. A figure's block holds the figure with its caption,
-    as one <figure>."""
+    """One piece of a page's body. A figure's block holds the figure with its
+    caption, as one <figure>."""
     kind: str
     html: str
     label: "str | None" = None
@@ -100,8 +74,6 @@ class Block:
 
 @dataclass
 class Page:
-    """A page as the assembly half receives it: its blocks in reading order
-    and the furniture set aside from it."""
     index: int
     path: str
     blocks: "list[Block]" = field(default_factory=list)
@@ -109,15 +81,12 @@ class Page:
     furniture_known: bool = True        # False: cached before heads were kept
 
     def render(self) -> str:
-        """The page as one string of markup, as the assembly half reads it."""
         return "".join(b.html for b in self.blocks)
 
     def cut(self, start: int, end: int) -> None:
-        """Take the span [start, end) of the rendered page out of its blocks:
-        a block wholly inside it goes, with its label; a block it reaches
-        into keeps the rest of its markup. The page then renders as the
-        string with that span cut out, and no block's label passes to
-        another's text."""
+        """Cut the span [start, end) of the rendered page out of its blocks.
+        A block wholly inside goes with its label; a partly covered block
+        keeps the rest of its markup."""
         kept, at = [], 0
         for b in self.blocks:
             s, e = at, at + len(b.html)
@@ -132,26 +101,17 @@ class Page:
 
 # ── keeping a page true to the string a pass rewrote ─────────────────────────
 #
-# The assembly half is some thirty passes over each page's string. Until each
-# is a pass over blocks, a page's blocks are kept true to its string by
-# carrying them through every edit: where a pass has changed a page, its old
-# rendering is compared with the new string, every boundary between two
-# blocks is carried to its place in the new one, and the new string is cut
-# there. A block keeps its kind, label and box; its markup becomes what the
-# pass made of it. A change that straddles a boundary (a pass that joins two
-# paragraphs) goes to the earlier block, and is counted, so it can be seen
-# how often the carrying is a judgement and not a fact.
+# After a pass rewrites a page's string, the old rendering is diffed against
+# the new and each block boundary is carried to its new place. A change that
+# straddles a boundary goes to the earlier block and is counted.
 
-# Compared token by token (a tag or a word, each with the spaces after it):
-# a page is some thousands of characters, and a pass that sets every quote on
-# it changes most of them, which compared character by character cost a long
-# book more time than everything else in its assembly together. A boundary
-# between blocks stands between tags, so it is always between two tokens.
+# Diffed by token (a tag or a word with its trailing space), not by character,
+# which was far too slow. Block boundaries always fall between tokens.
 _TOKEN = None
 
 
 def _tokens(text: str) -> "tuple[list[str], list[int]]":
-    """The tokens of `text` and where each starts, with its length last."""
+    """The tokens of `text` and their start offsets, with len(text) last."""
     import re
     global _TOKEN
     if _TOKEN is None:
@@ -165,7 +125,7 @@ def _tokens(text: str) -> "tuple[list[str], list[int]]":
 
 
 def _key(token: str) -> str:
-    """What a token is compared by: a tag by its name, a word as it is."""
+    """A tag compares by its name, a word as it is."""
     if token.startswith("<") and len(token) > 1:
         import re
         m = re.match(r"<(/?)([A-Za-z][\w:.-]*)", token)
@@ -181,13 +141,10 @@ def _carry(old: str, new: str, cuts: "list[int]") -> "tuple[list[int], int]":
     import difflib
     if old == new:
         return list(cuts), 0
-    # The unchanged ends are taken back to where a tag opens, so the middle
-    # is compared as whole tokens: compared from inside a shared "<p>", a
-    # page whose first block was cut gave that block's label to the
-    # paragraph after it, which kept nothing. Which end is measured first
-    # matters: a block cut from the top wants the shared end measured whole
-    # (or "<blockquote><p>…" loses its label), a block cut from the foot the
-    # shared start. Both are tried, and the one leaving less to compare kept.
+    # The unchanged ends are backed off to where a tag opens, so the middle
+    # diffs as whole tokens. Which end is measured first matters (a block cut
+    # from the top wants the tail whole, from the foot the head), so both are
+    # tried and the one leaving less to compare is kept.
     def common_head(limit):
         h = 0
         while h < limit and old[h] == new[h]:
@@ -217,9 +174,8 @@ def _carry(old: str, new: str, cuts: "list[int]") -> "tuple[list[int], int]":
     mid_old, mid_new = old[head:len(old) - tail], new[head:len(new) - tail]
     t_old, s_old = _tokens(mid_old)
     t_new, s_new = _tokens(mid_new)
-    # Tags are matched by name, their attributes aside: a block cut while
-    # the next one's opening tag gained a class is a deletion and a retag,
-    # not one change across the boundary.
+    # Tags match by name, ignoring attributes, so a retag next to a deletion
+    # is not one change across the boundary.
     k_old, k_new = [_key(t) for t in t_old], [_key(t) for t in t_new]
     ops = difflib.SequenceMatcher(None, k_old, k_new, autojunk=False).get_opcodes()
     out, straddled = [], 0
@@ -257,8 +213,7 @@ _VOID = {"br", "hr", "img", "meta", "link", "input", "col", "area", "base",
 
 
 def _balanced(markup: str) -> "list[int]":
-    """The positions in `markup` that stand between whole elements: where
-    every element opened before has been closed."""
+    """The positions in `markup` where every element opened before has closed."""
     import re
     global _TAG
     if _TAG is None:
@@ -279,8 +234,8 @@ def _balanced(markup: str) -> "list[int]":
 
 
 def sync_page(page: "Page", body: str) -> int:
-    """Carry a page's blocks to the string a pass made of it (see above).
-    Returns how many boundaries fell inside a change."""
+    """Carry a page's blocks to the string a pass made of it. Returns how
+    many boundaries fell inside a change."""
     old = page.render()
     if old == body:
         return 0
@@ -308,6 +263,6 @@ def sync_page(page: "Page", body: str) -> int:
 
 
 def sync_pages(pages: "list[Page]", bodies: "list[str]") -> int:
-    """Carry every page whose string a pass has changed; the number of
-    boundaries that fell inside a change."""
+    """sync_page over every page; the total of boundaries inside a change."""
+
     return sum(sync_page(p, b) for p, b in zip(pages, bodies))

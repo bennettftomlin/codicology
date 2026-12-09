@@ -20,10 +20,8 @@ from .typography import C1_REPAIR
 _CONTROL = re.compile(r"[\x00-\x1f]")
 
 
-# A layer may set a note's figure in superscript characters ("⁴") where the
-# page already has it raised by markup (<sup>4</sup>). That is the same
-# figure: taken, it read <sup>⁴</sup>, raised twice over, and no note linker
-# reads ⁴ as 4. Sticky Power's feet went that way, thirty of fifty-six.
+# A layer's superscript figure ("⁴") where the page has <sup>4</sup> is the
+# same figure; taking it would raise it twice and hide it from note linkers.
 _FIGURES = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹", "0123456789")
 
 
@@ -43,19 +41,9 @@ def _raised_already(parts: list, k: int, mine: str, cand: str) -> bool:
     return False
 
 
-# What a layer holds for a glyph set in a symbol font: a private-use code
-# point, or a control character. The publisher's bullet is U+F0B7 in the
-# layer of Principles of Macroeconomics and 0x83 in FM 3-06, and no reader
-# has a glyph for either; the recogniser read the bullet off the page. The
-# layer says which words a page prints. It does not get to say that one of
-# them is a character nobody can print.
-#
-# One kind of control character is not that. A layer that stores its
-# punctuation as WinAnsi bytes holds 0x92 for the apostrophe and 0x97 for
-# the dash, and repair_c1_controls puts those back once the page is
-# assembled: FM 21-10 sets "unit's" and "LEADERS'" that way throughout, and
-# refusing those words left the recogniser's straight apostrophe where the
-# book has a curly one. What that repair will mend is as good as printed.
+# What a layer holds for a symbol-font glyph: a private-use code point or a
+# control character, which no reader can show. Exception: WinAnsi
+# punctuation bytes, which repair_c1_controls mends later.
 _NO_GLYPH = re.compile("[\x7f-\x9f\ue000-\uf8ff\U000f0000-\U0010fffd]")
 
 
@@ -68,27 +56,14 @@ def _no_glyph(word: str) -> bool:
     return False
 
 
-# The recogniser's own markup is setting as well. What it takes for
-# mathematics it writes the way TeX would: a command and the braces of its
-# argument (\text{rate}), the mark of a subscript or a power (S_3, r^n), a
-# backslash before a sign TeX keeps for itself (\$, \%). The page prints
-# none of it, and inside a page the layer's plain word is taken over it like
-# any other. At a page's edge it was a different word and stayed: three
-# economics textbooks ended 27 pages on "S_3." or "\$446,280.99" where the
-# rest of the page reads S3, and three display equations there kept the
-# closing brace of a \text{ the layer had already unwrapped. Those 28
-# words are all this admits. Of the shelf's 134 books with born-digital
-# pages, 59 have markup at the edge of any block; built as far as the
-# reconciler, they refuse 395 words at a page's edge, and the other 367
-# are still refused: a URL the layer breaks in two, a rule to write on, a
-# folio.
+# The recogniser's TeX markup (\text{rate}, S_3, \$) is setting too: a word
+# that differs from the layer's only by it is the same word.
 _MARKUP = re.compile(r"\\[A-Za-z]+|[\\_^{}]")
 
 
 def _same_word(ours: str, layer: str) -> bool:
-    """Whether two readings are one word set differently — see _SETTING and
-    _MARKUP — allowing the first letter's case, the sentence boundary the
-    reconciler already concedes to the layer."""
+    """Whether two readings are one word set differently (see _SETTING and
+    _MARKUP), allowing the first letter's case."""
     b = layer.translate(_SETTING)
     for a in (ours, _MARKUP.sub("", ours)):
         a = a.translate(_SETTING)
@@ -97,27 +72,14 @@ def _same_word(ours: str, layer: str) -> bool:
     return False
 
 
-# At a page's edge the pairing of our word with the layer's is unproven,
-# and only the same word set differently is taken (_same_word). That kept
-# folios and running heads from being pasted over headings. It also kept
-# the recogniser's slips with the marks around a word: a quote it dropped
-# ("People" where the page prints "‘People", Work, Sex & Power p. 8), one
-# it added ("employment.'"), the doubled dash a bibliography sets for "the
-# same author" read as one ("—" for "——", Nomads, Empires, States). A word
-# whose letters are the layer's, and which differs only in quotes and
-# dashes standing at its ends, is the same word: the layer says which marks
-# the page prints. Inside a word a mark counts, so "well-known" is never
-# "wellknown"; a word of nothing but dashes is the same as another such.
+# At a page's edge, a word differing from the layer's only in quotes and
+# dashes at its ends is still the same word. Inside a word a mark counts;
+# a word of only dashes matches another such.
 _EDGE_MARKS = "‘’‚‛'\"“”„‟′″«»—–‒−-"
 
 
-# A control character may stand for a printed one the layer could not
-# decode, not only for a line break: Nomads, Empires, States' layer holds the
-# publisher "Leske+Budrich." as "Leske\x03Budrich.", and the word read as
-# garbled refused its whole run — the "——" after it, which the page prints
-# and the reading had as "—", with it. Each control is let stand for one
-# character or none; every other character must agree. Half an address
-# against the whole of it, the case the refusal is for, still does not.
+# A control character in the layer may stand for one undecoded character or
+# for none (a line break); every other character must agree.
 def _same_through_controls(ours: str, layer: str) -> bool:
     pattern = "".join(".?" if _CONTROL.match(ch) else re.escape(ch)
                       for ch in layer)
@@ -135,14 +97,8 @@ def _same_but_its_marks(ours: str, layer: str) -> bool:
     return bool(ours) and bool(layer) and all(c in dashes for c in ours + layer)
 
 
-# And the recogniser's slips between glyphs that look alike: the letter o
-# for a zero, l or I for a one. When Protest Becomes Crime ends a page on a
-# note's address, "www.archivochile.com/tesis/03_tpo/03po0004.pdf", read as
-# "o3_tpo/o3p00004" — the last word on the page, so the layer's word was
-# refused, and the address shipped with letters for its figures. Two words
-# of one length that differ only where one has a glyph and the other its
-# look-alike are one word misread: a folio or a running head pasted over a
-# heading is a different word, not the same one with an o for a 0.
+# Two words of one length differing only in look-alike glyphs (o for 0, l
+# for 1) are one word misread, even at a page's edge.
 _LOOK_ALIKE = [set("0oO"), set("1lI|"), set("5S"), set("8B")]
 LOOK_ALIKE_SHORTEST = 6     # a short word has too few letters to prove it
 
@@ -155,15 +111,10 @@ def _same_but_look_alikes(ours: str, layer: str) -> bool:
                for a, b in zip(ours, layer))
 
 
-# A figure dropped from a word whose power is raised: Small is Necessary
-# prints "350ft²" and the reading has "35ft" and a raised "2", two words to
-# the layer's one "350ft2", so the run was never taken. Where our word and
-# the raised figure after it spell the layer's word but for figures in the
-# first, the first takes the layer's, and the power keeps its setting.
 def _figures_under_powers(ours, toks, parts, a0, a1, layer) -> list:
-    """(token, word) for each figure put back in a run our words split
-    with raised powers that the layer holds whole; [] where the run is not
-    that throughout."""
+    """Figures dropped before a raised power: our "35ft" + <sup>2</sup>
+    against the layer's "350ft2". (token, word) for each word to replace;
+    [] where the run is not that throughout."""
     def joined(i):              # does token i run on into token i + 1?
         k, k2 = toks[i][0], toks[i + 1][0]
         return (k2 > k and toks[i][2] == len(parts[k]) and toks[i + 1][1] == 0
@@ -181,9 +132,7 @@ def _figures_under_powers(ours, toks, parts, a0, a1, layer) -> list:
                 and re.search(r"\d", ours[i]) and ours[i][-1].isalnum() \
                 and letters(word[:-len(rest)]) == letters(ours[i]) \
                 and re.search(r"\d", word[:-len(rest)]):
-            # a measure under its power ("35ft" ²), not a note call after
-            # a word: Pedagogics of Liberation's layer writes the call 5
-            # after 'self.”' twice, and 'self.”5' is no word of the page's
+            # a measure under its power, not a note call after a word
             out.append((i, word[:-len(rest)]))
         else:
             return []
@@ -191,45 +140,20 @@ def _figures_under_powers(ours, toks, parts, a0, a1, layer) -> list:
     return out if i == a1 else []
 
 
-# Words the publisher prints and the reading passed over.
+# Words the layer prints that the reading skipped (a doubled word written
+# once, a line skipped between look-alike words). Most layer-only runs are
+# instead the typesetter's order (tables read across, running heads), so a
+# run is put back only if all four hold:
 #
-# A recogniser that writes a page out word by word does what a copyist
-# does. It writes a doubled word once ("to say that that the world" came
-# out with one that), takes the second of two words that look alike for the
-# first ("1.4 billion toe to 2.5 billion" lost its unit, "as well as fora
-# for teaching" its fora), and now and then drops down a line from one
-# word to another like it: Kill Boxes lost eleven words between "prevents"
-# and "pretends". Where There Is No Doctor gives a dose as "children 9 to
-# 14 years: 1 ½ tablets" and it was read as "½ tablets". On a born-digital
-# page the layer has every one of these, and the reconciler, which only
-# ever exchanged one word for another, left them out.
-#
-# Most of what the layer has and we lack is not that. The layer's order is
-# the typesetter's: it reads a table across its columns, puts a running
-# head after the last line of the text, and sets the page reference from
-# the next column in mid-sentence ("the first day: soak 102 joint in cold
-# water"). Of 263 runs of the layer's words with nothing of ours against
-# them, on the 26,728 born-digital pages of 134 books that differ from
-# their layer at all, 38 are words the reading passed over. Four things
-# tell them, and each was needed:
-#
-#   the words round the gap agree, three on each side (a running head's
-#     "oil price shocks" lined up with a caption's "two oil shocks");
-#   each word is a word, or a figure (the layer runs words together where
-#     a heading is set tight: "changehorizontal");
-#   the page does not have it already: the layer has each word more often
-#     than the page does (a chapter's number read after its title);
-#   it stands in the line: in the PDF each word follows the one before it
-#     on the same line of type, or opens the line below.
-#
-# All 38 were looked at on the page: 59 words in 28 books, two of them
-# whole lines, 13 a doubled word the book prints (some of them the book's
-# own slips, which are the book's). What the last test alone refuses stays
-# on the list a build prints, as before.
+#   three words agree on each side of the gap;
+#   each word is a word or a figure (not "changehorizontal");
+#   the layer has each word more often than the page does;
+#   in the PDF each word follows the one before on its line, or opens the
+#     next line.
 PUT_BACK_ANCHOR = 3         # agreeing words wanted on each side of the gap
 
 
-PUT_BACK_LONGEST = 40       # words; nothing longer than twelve was found
+PUT_BACK_LONGEST = 40       # words
 
 
 _VULGAR_SIGNS = "½¼¾⅓⅔⅛⅜⅝⅞"
@@ -239,16 +163,14 @@ _PRINTED_RUN = re.compile(r"[^\W_]+|[%s]" % _VULGAR_SIGNS)
 
 
 def _printed_runs(words) -> list:
-    """The letters and figures of some words, each run apart, lower case:
-    what is counted when asking whether a page has a word."""
+    """The lower-cased letter and figure runs of some words, as counted when
+    asking whether a page has a word."""
     return [r.lower() for r in _PRINTED_RUN.findall(" ".join(words))]
 
 
 def _layer_geometry(page_path: str) -> "list | None":
-    """A typeset page's words in the PDF's own order, each with where it
-    stands: (word, left, bottom, right, top) in points. None for a scan, or
-    with no PDF to ask. Read a character at a time, so that a box is the
-    box of the character it is filed under."""
+    """A typeset page's words in the PDF's own order as (word, left, bottom,
+    right, top) in PDF points. None for a scan or with no PDF."""
     try:
         with open(page_path + ".source.json") as fh:
             src = json.load(fh)
@@ -282,22 +204,20 @@ def _layer_geometry(page_path: str) -> "list | None":
 
 
 def _follows(a: tuple, b: tuple) -> bool:
-    """Whether word b comes straight after word a in a line of type: beside
-    it, a word space off, or opening the line below it."""
+    """Whether word b follows word a in a line of type, or opens the next line."""
     h = max(a[4] - a[2], b[4] - b[2], 1e-3)
     if min(a[4], b[4]) - max(a[2], b[2]) >= 0.5 * min(a[4] - a[2], b[4] - b[2]):
-        # the same line: a word space is a third of the type's height and
-        # a justified line's twice that; the gutter of a table is more
+        # same line: a justified word space is up to ~2/3 the type height;
+        # a table's gutter is more
         return -0.6 * h <= b[1] - a[3] <= 1.6 * h
-    # the next line down, and back towards the margin it started from
+    # the next line down, starting back towards the margin
     return b[4] <= a[2] + 0.3 * h and a[2] - b[4] <= 1.6 * h and b[1] < a[1]
 
 
 def _stands_in_the_line(geometry: list, layer_words: list, b0: int,
                         b1: int) -> bool:
-    """Whether layer_words[b0:b1] is set in the line between the word before
-    it and the word after: found in one place in the PDF, each word
-    following the last."""
+    """Whether layer_words[b0:b1], with a word each side, occurs once in the
+    PDF with each word following the last."""
     printed = [g[0] for g in geometry]
     for lead in (2, 1):
         if b0 - lead < 0 or b1 + lead > len(layer_words):
@@ -316,48 +236,21 @@ def reconcile_native_text(bodies: list[str], page_paths: list[str]) -> int:
     """
     Where a page's text is born-digital, defer to it word by word.
 
-    On a scan, the embedded layer is another OCR's guess and ours is usually
-    better. On a born-digital page the layer is not a guess — it is the
-    publisher's own typesetting, so every disagreement is by definition our
-    error, including the flattering ones: a recogniser that reads
-    "competitiveness" where the book printed "competiveness" has silently
-    edited the author. Surya still supplies everything structural — layout,
-    reading order, figures, furniture — but inside tightly aligned prose
-    runs, the native spelling wins.
+    The layer is the publisher's typesetting, so a disagreement is our error.
+    Surya keeps everything structural; only a differing run of at most three
+    words, bounded by agreed words and equal in length on both sides, is
+    substituted. Returns the number of words substituted.
 
-    Only the unambiguous case substitutes: a run of at most three words that
-    differs, bounded by words both sides agree on, with the same number of
-    words on each side. Everything else — tables surya restructured, split
-    hyphens the layer kept, regions that align loosely — stays ours.
+    At a page's first or last run the pairing is unproven (the layer's order
+    is the typesetter's: folios first, headings last), so only the same word
+    set differently is taken there.
 
-    And words the layer prints where we have none are put back, where they
-    are words the reading passed over and not the layer's own order: see
-    PUT_BACK_ANCHOR. They are listed in reconcile_native_text.put_back and
-    are not counted in what this returns.
+    A control character in a layer word usually marks a line break inside
+    it; a garbled word that is not the word it is paired with refuses its
+    whole run (often a URL the layer holds as two words).
 
-    "Bounded" is enforced, not assumed. The aligner pairs a page's first
-    words with the layer's first words whatever they are, and the layer's
-    order is the typesetter's, not the reader's: InDesign writes a drop
-    folio first and a chapter opening's heading last. On Lost Worlds' first
-    index page that paired our "INDEX" with the layer's "248", the heading
-    shipped as <h1>248</h1>, and --link-index, which finds the index by that
-    heading, linked none of its 1,720 references. Across the 53 born-digital
-    books on the shelf, 329 substitutions at a page's first or last words
-    reached a book; 231 set the same word the publisher's way — curly
-    quotes, en dashes, a true minus, primes — and most of the other 98 were
-    somebody else's words: folios and running heads pasted over index heads
-    and a caption's "Figure 8", "barter-free" turned "barter-technology".
-    Where one side is open, only the same word set differently is taken
-    (_same_word).
-
-    A control character marks where the layer broke a line. Usually that is
-    inside the very word it is paired with ("Air\x02borne"), the run is
-    sound, and the rest of it is taken as before: 438 of the shelf's 612
-    such runs. The other 174, 138 of them in one book's notes, were URLs the
-    layer holds as two words where we read one; conceding the clean half
-    paired our whole address with its first half and shipped "www.scmp.com/;"
-    where the page prints the full path. A garbled word that is not the word
-    it is paired with refuses its whole run.
+    Skipped words are put back (see PUT_BACK_ANCHOR), listed in
+    reconcile_native_text.put_back and not counted.
     """
     import difflib
 
@@ -375,10 +268,8 @@ def reconcile_native_text(bodies: list[str], page_paths: list[str]) -> int:
             with open(base + ".layer.txt", encoding="utf-8") as fh:
                 layer_words = fh.read().split()
         except (OSError, Image.DecompressionBombError):
-            # this pipeline stores pages losslessly, so one unusually
-            # high-resolution page can trip Pillow's bomb guard — which is
-            # an Exception, not an OSError, and used to crash the whole
-            # folio audit instead of skipping the page (A6)
+            # a large lossless page can trip Pillow's bomb guard, which is
+            # not an OSError
             continue
         if len(layer_words) < 10:
             continue
@@ -458,10 +349,7 @@ def reconcile_native_text(bodies: list[str], page_paths: list[str]) -> int:
                 elif b1 - b0 <= 2 and any(
                         ch.isdigit() or ch in _VULGAR_SIGNS
                         for w in words for ch in w):
-                    # A figure the publisher prints between two words we
-                    # read one after the other, and not one that can be put
-                    # back on the tests above. It is said and not acted on:
-                    # see reconcile_native_text.unplaced.
+                    # a figure that could not be put back: reported only
                     reconcile_native_text.unplaced.append(
                         (pi, " ".join(ours[max(0, a0 - 2):a0]),
                          " ".join(words), " ".join(ours[a0:a0 + 2])))
@@ -473,48 +361,24 @@ def reconcile_native_text(bodies: list[str], page_paths: list[str]) -> int:
             if tag != "replace" or (a1 - a0) != (b1 - b0) or (a1 - a0) > 3:
                 continue
             run = list(zip(range(a0, a1), layer_words[b0:b1]))
-            # Some layers carry control characters at line-break points
-            # ("Cana\x02da"); deferring to those would corrupt a word we
-            # read correctly. Authority does not extend to garbage — and
-            # where the garbled word is not even the word it is paired with,
-            # not to the rest of its run either (see the docstring).
+            # A garbled layer word that is not our word refuses its run.
             if any(_CONTROL.search(cand)
                    and not any(_same_word(ours[ti], w) for w in (
                        _CONTROL.sub("", cand), _CONTROL.sub("-", cand)))
                    and not _same_through_controls(ours[ti], cand)
                    for ti, cand in run):
                 continue
-            # The first or last run on the page has agreement on one side
-            # only, so the pairing itself is unproven there.
+            # The pairing is unproven at the page's first or last run.
             open_side = a0 == 0 or a1 == len(ours)
             for ti, cand in run:
                 if _CONTROL.search(cand):
                     continue
                 if _no_glyph(cand) and not _no_glyph(ours[ti]):
                     continue
-                # The layer is authority on WHICH words are on the page, not
-                # on how they are set. A book that prints a heading in small
-                # capitals stores it lowercase and lets the font do the
-                # capitals; Surya reads the printed glyphs. Deferring here
-                # took the source characters over the rendered page and
-                # downcased twenty-six section headings in one book —
-                # "CONCLUSION" eight times over — and turned an economist
-                # named McKinnon into Mckinnon. Measured across both
-                # born-digital books available: every case-only substitution
-                # was damage and none was a correction.
-                # A difference confined to the FIRST letter is not that: it
-                # is a sentence boundary, and the layer knows where those
-                # are better than a recogniser reading one block at a time.
-                # One book had a figure reference swallowed, leaving the
-                # recogniser to capitalise the "illustrates" that followed;
-                # the publisher's lower case is right there. Anything deeper
-                # than the first letter — CONCLUSION, McKinnon, AAs — is the
-                # page's own setting and stays ours.
-                # A one-letter word has nothing after its first letter, so it
-                # cannot show which of the two this is, and conceding it
-                # broke a heading down the middle: FINDING A JOB came back
-                # as "FINDING a JOB". With no evidence, the page keeps what
-                # it prints.
+                # Case-only differences stay ours: the layer stores small
+                # capitals lowercase (McKinnon, CONCLUSION). A difference in
+                # the first letter only is a sentence boundary, which the
+                # layer knows better, except on a one-letter word.
                 mine = ours[ti]
                 if _raised_already(parts, toks[ti][0], mine, cand):
                     continue
@@ -529,19 +393,12 @@ def reconcile_native_text(bodies: list[str], page_paths: list[str]) -> int:
                     subs.append((ti, cand))
         if not subs and not puts:
             continue
-        # A word exchanged takes the place of its word; words put back go
-        # in after the word before them. Applied from the back, so that
-        # recorded offsets stay valid.
+        # Applied from the back, so recorded offsets stay valid.
         edits = [(toks[ti][0], toks[ti][1], toks[ti][2], html.escape(word))
                  for ti, word in subs]
-        # A word that is the text of a link is the link's address too, as
-        # the recogniser wrote it: correcting the text and not the address
-        # left When Protest Becomes Crime showing the right address and
-        # linking to the misread one. Only a glyph-for-glyph correction is
-        # carried there. Carrying every one cut 1,283 addresses short on the
-        # shelf: a layer that breaks an address over a line holds it as two
-        # words, the text had already been given the first ("https://papers"
-        # for the whole SSRN address), and the link went with it.
+        # A look-alike correction to a link's text is carried into its href.
+        # Others are not: a layer breaks long addresses in two, and carrying
+        # the first half cut the address short.
         tags: dict[int, str] = {}
         for ti, word in subs:
             if not _same_but_look_alikes(ours[ti], word):
@@ -562,20 +419,11 @@ def reconcile_native_text(bodies: list[str], page_paths: list[str]) -> int:
     return changed
 
 
-# Figures the layer prints inside a run of text where we read none. Where
-# There Is No Doctor gives a dose as "children 9 to 14 years: 1 ½ tablets",
-# and the recogniser read "½ tablets". The layer has the 1, and the
-# reconciler only ever exchanges one word for another, so it stood.
-#
-# That one is put back now (see PUT_BACK_ANCHOR). What is not: across the
-# 26,044 born-digital pages of 133 books, 111 such words sit between two
-# words we read together, and most are the layer reading a table across its
-# columns, or a page reference from the next column landing in mid-sentence
-# ("soak 102 joint in cold water"). Twenty of the 111 hold a figure, in
-# seven books. A figure is the word a reader acts on, so those that cannot
-# be put back are listed when the book is built, for someone to look at:
-# three of them are that table's page references, which the page does lack.
+# Figures the layer prints between two of our words that could not be put
+# back; listed at build time for a human, since a figure is what a reader
+# acts on.
 reconcile_native_text.unplaced = []
+
 
 
 reconcile_native_text.put_back = []

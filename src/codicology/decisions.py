@@ -1,7 +1,5 @@
-"""A reviewer's decisions applied to a build: each round of corrections in a
-decisions file, addressed to a word by its ordinal on its page, set where
-the page's words still say what was decided about; a stale one is said
-and left.
+"""A reviewer's decisions applied to a build. Each is addressed to a word by
+its ordinal on its page; one that no longer matches is reported and left.
 """
 from __future__ import annotations
 
@@ -11,13 +9,8 @@ from .figures import _same_file
 
 
 def _decision_rounds(decisions_path) -> list:
-    """The decisions files to apply, in order: none, one, or several.
-
-    A file named here brings its earlier rounds with it: the ones
-    `codicology decisions file` set aside beside it as book.decisions.r1.json
-    and so on (review.decision_rounds). Naming only the round in hand is
-    what the Calibre plugin does, and it used to mean the rounds before it
-    were not applied at all."""
+    """The decisions files to apply, in order. A file named here brings its
+    earlier rounds (book.decisions.r1.json and so on) with it."""
     from .review import decision_rounds
     if not decisions_path:
         return []
@@ -34,14 +27,10 @@ def _decision_rounds(decisions_path) -> list:
 def apply_reviewer_decisions(bodies: list, decisions_path: str,
                              kept_pages: "int | None" = None,
                              dropped: "set | None" = None) -> dict:
-    """A review sheet's exported decisions, reapplied at rebuild time —
-    before the linkers run, so a corrected word can still earn its anchor.
-
-    Same contract as `codicology apply`, and the same code
-    (review.apply_page_decisions): the page's text only, the word each
-    decision is addressed to, deletions before swaps, and a decision that
-    cannot be placed with certainty is stale — reported and left as read,
-    never guessed at."""
+    """A review sheet's decisions, reapplied at rebuild time. Runs before the
+    linkers, so a corrected word can still earn its anchor. Same code as
+    `codicology apply`: a decision that cannot be placed with certainty is
+    stale, reported and left as read."""
     from .adjudicate import tokens_as
     from .review import (apply_page_decisions, coerce_page, pages_guard,
                          retired_rows)
@@ -59,12 +48,8 @@ def apply_reviewer_decisions(bodies: list, decisions_path: str,
     kept = kept_pages if kept_pages is not None else len(bodies)
     refusal = pages_guard(dec.get("page_files"), kept)
     if refusal and dropped is not None and rows:
-        # Pages dropped as blank keep their places: only pages taken out
-        # before the book is read (--drop-pages) move those after them. So
-        # where the pages this build drops beyond every page the file names
-        # are exactly the difference, no page it names can have moved.
-        # The Knights of Industry dropped its back board, the last leaf,
-        # and every one of its seven corrections was refused for it.
+        # If the pages dropped past every named page account exactly for
+        # the difference in count, no named page can have moved.
         named = [coerce_page(d) for d in rows]
         if all(i is not None for i in named):
             late = [i for i in dropped if i > max(named)]

@@ -13,10 +13,8 @@ from .markup import RUNNING_HEAD_MAX_CHARS, _SETTING, _strip_tags
 from .model import Page, PageItem
 
 
-# A running head that the layout pass missed, recognised by its shape instead:
-# a short line at the very top or bottom of a page, carrying a page number at
-# one end. Kept deliberately narrow — it only ever examines the first and last
-# fragment of a page, so a numeral opening a sentence mid-page is never at risk.
+# A running head the layout pass missed, known by shape: a short line with a
+# page number at one end. Only a page's first and last fragments are examined.
 RUNNING_HEAD = re.compile(r"""
     ^\s*(?: \d{1,3}\s*[•·|:]          # "28 • Citadel of Sin"
          |  \d{1,3}\s*$               # a bare folio on its own line
@@ -26,23 +24,14 @@ RUNNING_HEAD = re.compile(r"""
 RUNNING_FOOT = re.compile(r"[•·|:]\s*\d{1,3}\s*$")   # "Chapter 13 • 199"
 
 
-# How many separate pages must carry the same picture before it stops being a
-# figure and becomes decoration. Two is a book showing one thing twice, which
-# happens and is content — a chart repeated for reference, a plate reproduced
-# in a later chapter. Three is a pattern.
+# Pages that must carry the same picture before it is decoration, not a
+# figure. Two can be content shown twice; three is a pattern.
 FURNITURE_PAGES = 3
 
 
 def strip_running_heads(items: list[PageItem]) -> list[PageItem]:
-    """
-    Drop the running head and folio from the ends of a page.
-
-    The layout pass labels most of them and they never reach here. It misses
-    some, and those are worth catching by shape, because a running head is the
-    one line on the page guaranteed to be wrong in an EPUB: the text reflows,
-    the page it numbered no longer exists, and the title interrupts a sentence
-    that ran across the page break.
-    """
+    """Drop the running head and folio the layout pass missed from the ends
+    of a page."""
     if not items:
         return items
     keep = list(items)
@@ -54,9 +43,7 @@ def strip_running_heads(items: list[PageItem]) -> list[PageItem]:
             text = _strip_tags(item.html).strip()
             if not text or len(text) > RUNNING_HEAD_MAX_CHARS:
                 break
-            # Either shape can appear at either end: this book numbers versos at
-            # the front of the line ("28 • Citadel of Sin") and rectos at the
-            # back ("Chapter 13 • 199"), and both sit at the top of the page.
+            # Either shape can appear at either end.
             if not (RUNNING_HEAD.match(text) or RUNNING_FOOT.search(text)):
                 break
             keep.pop(end)
@@ -69,8 +56,8 @@ def head_shape(text: str) -> str:
     return re.sub(r"[^A-Za-z#]+", " ", masked).strip().lower()
 
 
-# A block with nothing block-level inside it, which is what a running head is.
-# Written so it can never swallow a figure, a list or a table by accident.
+# A block with nothing block-level inside it, so it never swallows a figure,
+# list or table.
 _LEAF_BLOCK = (r"<(p|h[1-6])\b[^>]*>"
                r"(?:(?!</?(?:p|h[1-6]|figure|div|table|ul|ol|blockquote)\b).)*?"
                r"</\1>")
@@ -82,13 +69,7 @@ _FIRST_LEAF = re.compile(r"\A\s*" + _LEAF_BLOCK, re.S)
 _LAST_LEAF = re.compile(_LEAF_BLOCK + r"\s*\Z", re.S)
 
 
-# The same head, not given a block of its own: the layout pass put the
-# running head and the first line of prose in ONE paragraph with a <br/>
-# between them. One book carries 21 of these, and they survived the first
-# version of this pass untouched — it read a block's WHOLE text, which for
-# a fused head is the head plus the paragraph it interrupts, far past any
-# length a running head has. The check written to confirm that fix shared
-# the same assumption and reported the book clean.
+# A head fused by a <br/> into the same paragraph as the first line of prose.
 _INLINE = r"(?:(?!<br\s*/?>|</?(?:p|h[1-6]|figure|div|table|ul|ol|blockquote)\b).)*?"
 
 
@@ -106,17 +87,14 @@ _OPENS_HEADING = re.compile(r"\A\s*<h[1-6]\b")
 _ENDS_HEADING = re.compile(r"</h[1-6]>\s*\Z")
 
 
-# Four places a head can sit: alone in the page's first or last block, or
-# fused by a <br/> into the front of the first block or the back of the
-# last. Whole blocks first, so a page that has both is not read through the
-# wrong lens.
+# Whole blocks are tried before fused heads, so a page with both is read
+# as the former.
 _HEAD_SITES = ((_FIRST_LEAF, True, False), (_LAST_LEAF, False, False),
                (_FIRST_FUSED, True, True), (_LAST_FUSED, False, True))
 
 
-# A running head that carries no folio is known by its rhythm instead: the
-# same line opening page after page, never more than this many pages between
-# one sighting and the next — every page, or every recto.
+# A running head with no folio is known by rhythm: the same line opening
+# pages with never more than this many pages between sightings.
 HEAD_CADENCE = 2
 
 
@@ -170,9 +148,8 @@ def _head_runs(bodies: list[str], page_furniture: list[list[str]]) -> dict:
 
 def _interrupts_a_sentence(before: str, rest: str) -> bool:
     """Whether a line at the head of a page stands inside a sentence: the
-    page before ends its last paragraph without finishing it, and the
-    paragraph after the line goes on in lower case. A chapter or section
-    never opens there, so such a line is never its own heading."""
+    page before ends mid-paragraph and the paragraph after goes on in lower
+    case. Such a line is never its own heading."""
     last = _LAST_LEAF.search(before)
     first = _FIRST_LEAF.search(rest)
     if last is None or first is None or last.group(1) != "p" \
@@ -180,23 +157,16 @@ def _interrupts_a_sentence(before: str, rest: str) -> bool:
         return False
     tail = _strip_tags(last.group(0)).split()
     head = _strip_tags(first.group(0)).strip()
-    # The page must stop on a word: a page that ends on an address or a
-    # figure has stopped on a reference, and a lower-case line can follow
-    # it with nothing interrupted (Working the Phones ends its notes on a
-    # web address and opens its index, "absence 21", under INDEX).
+    # The page must stop on a word: after an address or a figure a lower-case
+    # line (an index entry) interrupts nothing.
     return bool(tail and head) and head[0].islower() \
         and re.fullmatch(r"[(\[“‘\"']?[^\W\d_][\w’'-]*[,-]?", tail[-1]) is not None
 
 
 def _worded_head(text: str) -> bool:
     """Whether a line of page furniture carries words, as a running head
-    does. A designation does not: "SWM 6-77" names a paragraph of the
-    manual as a page number names a page, "AGO 8641A" is the printer's
-    and "DOI: 10.21983/…" the publisher's. One short word in capitals
-    beside a figure is that, and a page that carries it may still have a
-    running head the layout took for a heading: the Small Wars Manual sets
-    one under its designation on 198 pages, 115 of them in the middle of a
-    sentence that runs over the page."""
+    does. A designation ("SWM 6-77": one short capitalised word beside a
+    figure) does not, and its page may still have a running head."""
     text = html.unescape(text)
     words = [w for w in re.findall(r"[A-Za-z]+", text)
              if not re.fullmatch(r"[ivxlcdm]+", w, re.I)]
@@ -214,54 +184,18 @@ def strip_missed_running_heads(bodies: list[str],
     """
     Drop the running heads the layout pass called content, and say which.
 
-    The layout model is not consistent about its own furniture. On one book
-    it labelled the line "10 THE REBEL PASSION" a PageHeader on 209 pages
-    and a SectionHeader on 49 — the same place on the page, the same 0.99
-    confidence — so 47 running heads shipped inside the prose, and 35 of
-    them as HEADINGS, dropped into sentences that ran across the page
-    break. No test of shape or position can separate the two groups,
-    because there is no difference between them to find. Only the book's
-    own testimony can, and the book gives it freely: a running head is
-    printed on every page of a section, so a shape recurring under a
-    furniture label is the book naming that line.
+    The layout labels the same head furniture on some pages and a heading on
+    others, so only recurrence tells. A line with a folio is taken when its
+    shape appears as furniture on FURNITURE_PAGES pages, unless the block
+    beside it is a heading (a chapter's opening page prints no running head).
 
-    Three sightings, the threshold FURNITURE_PAGES already sets for
-    repeated decoration and for the same reason: two is a coincidence,
-    three is a habit. Recurrence alone is not enough, though, and the two
-    conditions that guard it were measured on the shelf rather than
-    supposed. parse_folio must read a page number out of the line, which
-    refuses the largest class of lookalikes — a bare chapter number
-    standing over its title, 20-odd of each digit across the books. And
-    the block beside it must not itself be a heading, because a chapter's
-    OPENING page prints no running head: a head-shaped line there is the
-    chapter number above the chapter's name.
+    A line with no folio needs rhythm (see HEAD_CADENCE), at the head of the
+    page only, FURNITURE_PAGES sightings besides the run's first page (the
+    section's own heading, which stays), and not on a page whose furniture
+    already carries words.
 
-    Across every cached book the rule takes 57 lines in 8 books, while the
-    two conditions spare 129 repeated section titles and 3 chapter
-    openings.
-
-    A book that numbers its pages at the foot gives its running heads no
-    folio to read, and there the folio condition refuses every leak: China's
-    Engine of Environmental Collapse set its recto head REFERENCES as a
-    heading on all 36 notes pages it heads, and never once as furniture, so
-    the census never saw it either. What such a head has instead is rhythm —
-    the identical line, case and typesetting aside, opening page after page
-    with never more than HEAD_CADENCE pages between sightings — where a
-    repeated section title returns once a chapter and a chapter number
-    changes every time. The run's first page is the section's own heading,
-    since an opening page prints no running head, so it stays, and the head
-    must be seen FURNITURE_PAGES times besides it. The rhythm is read at the
-    head of the page only, because the foot is where a page repeats its own
-    apparatus, and not on a page whose furniture already carries words: that
-    page has its running head. Across the shelf this takes 217 more lines in
-    13 books — recto heads through notes, conclusions and indexes, leaked
-    book titles, a manual's designation — while those conditions spare a
-    chart's source line under four charts running, a field manual's NOTE
-    callouts, and a title printed on a cover, a half-title and a title page.
-
-    Given the pages, the head is cut from their blocks (Page.cut) and the
-    string rendered from them, so the block that held it goes with its
-    label rather than lending that label to the paragraph after it.
+    Given the pages, the head is cut from their blocks (Page.cut), so its
+    label goes with it rather than passing to the next paragraph.
     """
     census: dict[str, int] = {}
     for texts in page_furniture:
@@ -273,8 +207,7 @@ def strip_missed_running_heads(bodies: list[str],
     if not census:
         return removed
     runs = _head_runs(bodies, page_furniture)
-    # A page whose furniture already carries words, not just a number, has
-    # its running head; a second line the rhythm points at is its own.
+    # A page whose furniture already carries words has its running head.
     has_head = [any(_worded_head(t) for t in texts)
                 for texts in page_furniture]
     has_head += [False] * (len(bodies) - len(has_head))
@@ -294,12 +227,8 @@ def strip_missed_running_heads(bodies: list[str],
                 if not at_top:
                     continue
                 if first == i or n - 1 < FURNITURE_PAGES or has_head[i]:
-                    # Seen in rhythm but not often enough, or as the run's
-                    # first sighting: still a running head where it stands
-                    # inside a sentence that runs over the page, which no
-                    # opening page does (Sraffa's chapters are short enough
-                    # to show their verso head three times, two of them in
-                    # mid-sentence).
+                    # Not seen often enough, or the run's first sighting:
+                    # still a head where it interrupts a sentence.
                     if n < FURNITURE_PAGES or fused or i == 0 or \
                             not _interrupts_a_sentence(bodies[i - 1],
                                                        body[cut[1]:]):
@@ -309,16 +238,13 @@ def strip_missed_running_heads(bodies: list[str],
                     (_OPENS_HEADING if at_top else _ENDS_HEADING).search(rest):
                 continue
             left = body[:cut[0]] + body[cut[1]:]
-            # A head printed on an otherwise empty leaf interrupts nothing,
-            # and taking it leaves a body that reads as blank — which the
-            # blank pass then deletes, costing a page and its page-list
-            # anchor to tidy one line. Losing a page is the larger harm.
+            # Not from an otherwise empty leaf: the blank pass would then
+            # delete the page and its page-list anchor.
             if "<img" not in left and not _strip_tags(left).strip():
                 continue
             if pages is not None and i < len(pages) \
                     and pages[i].render() == body:
-                # the head's block goes from the page, with its label, and
-                # a head fused into a paragraph leaves that block the rest
+                # a fused head leaves the rest of its block
                 pages[i].cut(*cut)
             body = left
             bodies[i] = body
@@ -335,33 +261,20 @@ class Chapter(NamedTuple):
 
 
 def head_title(line: str) -> str:
-    """A running head with its folio, and whatever separated them, taken off.
-
-    parse_folio reads the number out of the same line; this reads the rest.
-    Books set the pair a dozen ways — "60 · Citadel of Sin", "THE NEW CAREER
-    51", "Chapter 7 — 61" — so both ends are tried and the separator goes
-    with the number.
-    """
+    """A running head with its folio, at either end, and the separator
+    taken off."""
     t = html.unescape(" ".join((line or "").split()))
     t = re.sub(r"^\d{1,3}\s*[•·|:.\-–—]*\s*", "", t)
     t = re.sub(r"\s*[•·|:.\-–—]*\s*\d{1,3}$", "", t)
-    # Front matter paginates in roman, and a lone "vi" left standing becomes
-    # a two-page chapter called vi. Only a bare numeral is taken — a chapter
-    # actually titled "I" keeps company with words and survives.
+    # A bare roman numeral is a front-matter folio, not a chapter called vi.
     if re.fullmatch(r"(?i)[ivxlcdm]{1,7}", t):
         return ""
     return " ".join(t.strip(" •·|:.-–—").split())
 
 
 def _same_head(a: str, b: str) -> bool:
-    """Whether two lines are the same running head read twice.
-
-    A head is re-recognised on every page it appears, and the readings
-    differ: one page's TIHKAL is another's THIKAL, one escapes an
-    apostrophe where the next prints it. Exact matching splits a single
-    chapter into several — measured, one stray misread turned an 18-page
-    chapter into a 12 and a 6 — so heads are compared for closeness.
-    """
+    """Whether two lines are the same running head read twice, allowing for
+    misreadings, which would otherwise split a chapter."""
     if not a or not b:
         return False
     a, b = a.lower(), b.lower()
@@ -369,35 +282,26 @@ def _same_head(a: str, b: str) -> bool:
         return True
     if min(len(a), len(b)) < 4:
         return False
-    # A single substituted letter is the commonest misreading of a head, and
-    # on a short title it does not survive a ratio test: "Invasiom" against
-    # "Invasion" scores 0.875 and would open a second chapter halfway
-    # through the first. Same length, one letter apart, is that misreading.
+    # One substituted letter fails the ratio test on a short title.
     if len(a) == len(b) and sum(x != y for x, y in zip(a, b)) == 1:
         return True
     return difflib.SequenceMatcher(None, a, b).ratio() >= 0.90
 
 
-# A stream of heads that changes on nearly every page is not chapters — it is
-# marginal notes, or an edited volume naming a different contributor each
-# leaf. Measured across the shelf: real chapter partitions run 8-12 pages to
-# the run, degenerate ones run 1.0-1.2, and nothing legitimate falls between.
+# Heads that change on nearly every page are marginal notes or contributors'
+# names, not chapters.
 CHAPTER_RUN_MIN_MEAN = 4.0
 
 
-# What a running head can say that is not a chapter's name. A manual prints
-# its issue date and the bare word "Chapter" where a book prints a title,
-# and those passed every structural guard — the runs were long and evenly
-# spread — while naming nothing. They matched no heading on any page, and
-# by existing at all they kept the printed contents from being consulted.
+# What a running head can say that is not a chapter's name (a date, a bare
+# "Chapter"). Such runs pass the structural guards and would keep the printed
+# contents from being consulted.
 _NOT_A_CHAPTER_NAME = re.compile(
     r"^(chapter|part|section|book|volume|appendix|figure|table|page|"
     r"continued|cont|contents|table of contents|index of contents)$"
     r"|^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s*\d{1,4}$"
     r"|^[\d\s./–—-]+$"
-    # a scan's margins can carry the archive's own furniture: one book's
-    # every page bottom reads http://www.archive.org/details/… and the run
-    # is as sustained as any chapter's
+    # a scan's margins can carry the archive's URL on every page
     r"|.*(https?://|www\.)", re.I)
 
 
@@ -405,21 +309,12 @@ def chapters_from_furniture(page_furniture: list[list[str]]
                             ) -> "tuple[list[Chapter], dict]":
     """The book's chapters, as its own running heads report them.
 
-    A running head is the one piece of structure a book repeats on every
-    page, and it names the chapter the reader is inside. Two streams share
-    the position — the verso usually carries the book's title and the recto
-    the chapter's — so the constant one is identified and set aside, and
-    what varies is the chapter.
-
-    This is evidence the printed contents cannot give: a span asserted
-    twenty times over rather than a single line whose page must be inferred
-    from a folio. Where a contents page parses it still outranks this, being
-    the book's own declaration of hierarchy; where none does, or where it
-    parses badly, this is the better skeleton.
+    The constant head stream (usually the book's title on versos) is set
+    aside, and what varies is the chapter. A parsed contents page outranks
+    this.
 
     Returns (chapters, stats). An empty list means the heads did not
-    describe chapters, which is a real answer for a book whose head is only
-    its own title, and for a field manual whose head is a document number.
+    describe chapters.
     """
     n = len(page_furniture)
     stats = {"pages": n, "with_head": 0, "runs": 0, "mean_run": 0.0,
@@ -432,12 +327,8 @@ def chapters_from_furniture(page_furniture: list[list[str]]
     if not flat:
         stats["refused"] = "no running heads carry text"
         return [], stats
-    # Which stream is the book's own title? Not the most frequent one —
-    # frequency alone mistakes a long chapter for the title and eats it.
-    # The distinguishing property is SPREAD: a title recurs from the first
-    # leaf to the last, while a chapter head owns a band and no more. Where
-    # no head spans the book, there is no title stream to set aside, and
-    # every head is a chapter — some books print the chapter on both leaves.
+    # The title stream is known by spread, not frequency alone (a long chapter
+    # can be most frequent). If no head spans the book, every head is a chapter.
     from collections import Counter
     seed = Counter(flat).most_common(1)[0][0]
     seen_at = [i for i, page in enumerate(titles)
@@ -453,9 +344,7 @@ def chapters_from_furniture(page_furniture: list[list[str]]
     if stats["with_head"] < 4:
         stats["refused"] = "no second head stream (the head is the title)"
         return [], stats
-    # Walk the book. A page with no chapter head does not end a chapter — a
-    # verso carrying only the book's title sits INSIDE one, and so does the
-    # chapter's own opening page, which by convention prints no head at all.
+    # A page with no chapter head does not end a chapter.
     runs: list[list] = []
     for i, v in enumerate(varying):
         if v is None:
@@ -464,9 +353,7 @@ def chapters_from_furniture(page_furniture: list[list[str]]
             runs[-1][2] = i
         else:
             runs.append([v, i, i])
-    # A single page bearing a head unlike its neighbours, between two that
-    # agree, is a misread — not a one-page chapter between two halves of the
-    # same one.
+    # A one-page head between two that agree is a misread.
     merged: list[list] = []
     for k, r in enumerate(runs):
         if (r[1] == r[2] and merged and k + 1 < len(runs)
@@ -476,7 +363,6 @@ def chapters_from_furniture(page_furniture: list[list[str]]
             merged[-1][2] = r[2]
         else:
             merged.append(list(r))
-    # A run named by something that is not a name is not a chapter.
     merged = [r for r in merged if not _NOT_A_CHAPTER_NAME.match(r[0].strip())]
     stats["runs"] = len(merged)
     if len(merged) < 3:
@@ -487,25 +373,18 @@ def chapters_from_furniture(page_furniture: list[list[str]]
         stats["refused"] = (f"heads change every {stats['mean_run']} pages — "
                             f"marginalia, not chapters")
         return [], stats
-    # If one head owns most of the book it is not a chapter, it is the
-    # constant stream wearing the varying one's clothes — a manual whose
-    # every page names the manual, where the head set aside as "the title"
-    # was something rarer. Measured: a legitimate widest chapter takes a
-    # quarter of its book, this failure took 96% of one.
+    # One head owning most of the book is the constant stream, missed.
     widest = max(b - a + 1 for _, a, b in merged)
     if widest > 0.6 * n:
         stats["refused"] = (f"one head spans {widest} of {n} pages — the "
                             f"book's own title, not a chapter")
         return [], stats
-    # A partition that is mostly one-page runs is a list of section names
-    # repeating, not a book divided into chapters.
+    # Mostly one-page runs are repeating section names, not chapters.
     if sum(1 for _, a, b in merged if b - a + 1 >= 3) < 3:
         stats["refused"] = "fewer than three chapters span three pages"
         return [], stats
-    # A chapter's opening page prints no running head — that is the
-    # convention, the drop cap stands where the head would be — so the first
-    # page NAMING a chapter is usually its second. Step back onto the
-    # opening where no other chapter has claimed it.
+    # A chapter's opening page prints no running head, so step back onto it
+    # where no other chapter has claimed it.
     claimed = {p for _, a, b in merged for p in range(a, b + 1)}
     out = []
     for t, a, b in merged:
@@ -515,12 +394,10 @@ def chapters_from_furniture(page_furniture: list[list[str]]
     return out, stats
 
 
-# A line of furniture that carries this much is a sentence or a title, not a
-# folio: the same measure the reading reports such lines by.
+# A line of furniture that carries this much is a sentence or a title.
 LONE_LINE_CHARS = 60
 LONE_LINE_WORDS = 8
-# Two lines this alike are one running head however a page varies it ("The
-# Class Struggle on the Ideological Plane (ii)" and "… (iv) 427").
+# Two lines this alike are one running head, varied.
 LONE_ALIKE = 0.8
 
 
@@ -533,54 +410,26 @@ _HEADING = re.compile(r"<h[1-6][^>]*>(.*?)</h[1-6]>", re.S)
 
 
 def _titled(key: str) -> str:
-    """A head's words without the section's number before them or the
-    page's number after: "7. reasons for ..." and "reasons for ... 23" are
-    one title."""
+    """A head's words without a section number before or a folio after."""
     return re.sub(r"^(?:\d+|[ivxlc]+)[.)]?\s+|\s+\d+$", "", key)
 
 
 def restore_lone_furniture(pages: "list[Page]", bodies: "list[str]"
                            ) -> "list[tuple[int, str]]":
     """
-    Put back into its page a line the layout called furniture that the book
-    never repeats, and say which.
+    Put back into its page a full line the layout called furniture that the
+    book never repeats (a caption, a source note, an imprint), and say which.
 
-    The layout pass labels page furniture, and the reading sets every such
-    block aside, trusting the label. What makes a line furniture, though, is
-    that it recurs: a running head or foot is printed on page after page,
-    with or without the page's number. The label also falls on lines that
-    sit at a page's edge only once: a plate's printed caption (the Gresham
-    ledger in Studies in the History of Accounting), an author's or a
-    source note at the foot of an article ("This is an updated version of an
-    article printed in Green Left Weekly"), a manual's issuing line on its
-    title page, a printer's imprint. Across the shelf the reading reported
-    702 furniture blocks that carry a full line of words; 682 recur in their
-    book and are running heads, and of the 20 that do not, all but a few are
-    such lines, lost from the book.
-
-    The few are running heads of articles short enough to show theirs once,
-    on their second page ("Reasons for Popular Scepticism Towards Politics &
-    Politicians 23" in Ideas for the Struggle). Such a head repeats the
-    article's title, printed as a heading a page or two before, so a line
-    that matches a heading anywhere in the book (its numbering and folio
-    aside) stays out, as does one near enough to another page's furniture
-    to be the same head varied.
-
-    Nothing is put back on a page with nothing else on it, neither words nor
-    a picture. That would make a page the book did not have: on a blank
-    leaf the line is as often the layout's invention (a journal citation
-    "read" off the blank page 433 of The History of Lloyd's) as a printer's
-    imprint standing alone, and a new page moves every later page's index,
+    A line matching a heading anywhere in the book stays out: it is a short
+    article's running head shown once. Nothing is put back on an otherwise
+    empty page: that would add a page and shift every later page's index,
     which the reviewer's decisions are keyed by.
 
-    What is put back goes where it stood: a foot at the end of the page, a
-    head at the start. It leaves the page's furniture, so the folio audit
-    and the chapter reading no longer see it.
+    A foot goes back at the end of the page, a head at the start.
     """
     restored: "list[tuple[int, str]]" = []
     if not all(p.furniture_known for p in pages):
         # a page cached before furniture was kept would hide the repetition
-        # that is the whole test
         return restored
     texts = [[" ".join(_strip_tags(b.html).split()) for b in p.furniture
               if b.html] for p in pages]
@@ -619,13 +468,11 @@ def restore_lone_furniture(pages: "list[Page]", bodies: "list[str]"
 
 
 TITLE_HEAD_BAND = 0.09      # a block ending this near the top of its page
-TITLE_HEAD_SIGHTINGS = 2
+TITLE_HEAD_SIGHTINGS = 2     # pages besides its own that print it as furniture
 
-# A running head is set small; a title page sets the title large. Measured
-# as the width its block takes per character, of the page's width: the 21
-# heads taken on the shelf run 0.010 to 0.016, Reconstruction's title page
-# "RECONSTRUCTION" 0.036.
-TITLE_HEAD_MAX_CHAR = 0.025    # pages besides its own that print it as furniture
+# Block width per character, as a share of page width: a running head is set
+# small, a title page's title large.
+TITLE_HEAD_MAX_CHAR = 0.025
 
 
 def _letters(text: str) -> str:
@@ -638,17 +485,9 @@ def strip_title_heads(pages: "list[Page]", bodies: "list[str]", title: str
     Take out of the body a running head that is the book's own title, where
     the layout called it a heading: (page, text) for each taken.
 
-    The verso head of many books is their title, and the layout labels it a
-    heading as often as page furniture: Paul Robeson on fifteen pages of its
-    notes and index, The European Radical Left on seven, Where There Is No
-    Doctor's "2010" edition line. Where the reading order put it inside the
-    page, as two-column notes and indexes do, the rules that look for a head
-    at the start of a page's text could not see it. Where it stands is
-    known: in the top band of its page. And a book's title never opens one
-    of its chapters, where a chapter's or a section's title (Notes,
-    Bibliography, Chapter 7) may stand at the top of the page that opens it,
-    so only the title is taken, only where the book prints it as furniture on
-    other pages too, and never where it is all the page holds.
+    Found by position (the top band), since the reading order can put it
+    mid-page. Only the title is taken (it never opens a chapter), only where
+    other pages print it as furniture, and never where it is all the page holds.
     """
     taken: "list[tuple[int, str]]" = []
     names = {_letters(title), _letters(title.split(":")[0])} - {""}

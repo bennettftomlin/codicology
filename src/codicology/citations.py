@@ -1,6 +1,5 @@
-"""In-text citations bound to the bibliography, driven from the
-bibliography: the prose is searched only for the names and years the
-bibliography holds, never for anything shaped like a citation.
+"""In-text citations bound to the bibliography: the prose is searched only
+for the names and years the bibliography holds.
 """
 from __future__ import annotations
 
@@ -16,10 +15,8 @@ BIBLIOGRAPHY_HEAD = re.compile(
     r"\s*(?:</[a-zA-Z]+>\s*)*</\1>", re.I)
 
 
-# an author-date entry opens with the author and puts the year alone in
-# parentheses: "Bernards, N. (2019a) 'Understanding…'". A Chicago imprint
-# never does — its year shares the parens with a publisher — which is what
-# keeps a Chicago bibliography from minting author-date keys.
+# Author-date entry: author first, year alone in parentheses. A Chicago
+# imprint's year shares its parens with a publisher, so it never matches.
 AD_ENTRY = re.compile(
     r"^\s*(?:<[^/][^>]*>\s*)*"
     r"((?:[A-Z][A-Za-z’'\-]*\s+){0,2}[A-Z][A-Za-z’'\-]{2,})[^<(]{0,120}?"
@@ -29,13 +26,9 @@ AD_ENTRY = re.compile(
 YEAR_ALONE = re.compile(r"\((\d{4}[a-z]?)\)")
 
 
-# An author-date bibliography that sets its year BARE, straight after the
-# author block, rather than in parentheses: "Abrahams, Roger D., 1964, Deep
-# Down in the Jungle" and "Amani, B. 2013. 'Access Copyright…'". Anchored
-# twice over — to the head of the entry, and to the FIRST such year — which
-# is what stops "(1974 Proceedings of the American Ethnological Society)"
-# late in an entry from outranking the 1976 that actually names it. A year
-# in parentheses cannot match: its neighbour is a bracket, not a comma.
+# Author-date entry with a bare year after the author ("Amani, B. 2013.").
+# Anchored to the entry's head and its first such year, so a later year in
+# the entry cannot outrank it.
 BARE_YEAR_ENTRY = re.compile(r"^.{0,160}?[.,]\s*(\d{4}[a-z]?)\s*[.,]", re.S)
 
 
@@ -71,16 +64,10 @@ def _outside_markup(body: str, start: int, end: int) -> bool:
 
 
 def parse_bibliography(bodies: list[str]) -> "dict | None":
-    """
-    The bibliography as a set of addressable entries, anchored where they sit.
-
-    Two shapes are read, and only two — a style this parser has not met is a
-    style it must not guess at. Author-date entries carry their year alone in
-    parentheses and key on (surname, year). Chicago entries open surname-first
-    with the title in italics and key on (surname, title); an entry with no
-    author of its own inherits the surname above it, which is how Chicago
-    sets a second work by the same hand.
-    """
+    """The bibliography as addressable entries, anchored where they sit.
+    Only two styles, never guessed beyond: author-date keys on (surname,
+    year); Chicago keys on (surname, italic title), and an entry with no
+    author inherits the surname above it."""
     hit = next(((k, m) for k, b in enumerate(bodies)
                 for m in [BIBLIOGRAPHY_HEAD.search(b)] if m), None)
     if hit is None:
@@ -122,12 +109,8 @@ def parse_bibliography(bodies: list[str]) -> "dict | None":
                 elif not lead and last_surname:
                     surnames = _surname_forms(last_surname)
             if surnames and not years:
-                # The entry names an author but no parenthesised year, which
-                # is how a whole style of bibliography is set. Strictly a
-                # top-up: the entry keeps the branch, surnames and title key
-                # it already earned, and only gains the (surname, year) key
-                # it was missing. Anthropology's World holds 260 such entries
-                # and could bind none of its author-date citations.
+                # Only adds the missing (surname, year) key; the entry keeps
+                # what it already earned.
                 bym = BARE_YEAR_ENTRY.match(re.sub(r"<[^>]+>", "", own))
                 if bym:
                     years = {bym.group(1)}
@@ -136,14 +119,12 @@ def parse_bibliography(bodies: list[str]) -> "dict | None":
             entry = {"id": eid, "page": k, "surnames": surnames,
                      "years": years, "title": title}
             entries.append(entry)
-            # in a fixed order: a set of strings is listed differently in
-            # every process, and the order of the keys is the order their
-            # patterns are tried in (see link_citations)
+            # sorted: set order varies per process, and key order is the
+            # order patterns are tried in (see link_citations)
             for s in sorted(surnames):
                 for y in sorted(years):
-                    # keyed lowercase so Adams and ADAMS collide as they
-                    # should, but the ORIGINAL spelling rides along: the
-                    # prose is searched for "AFI", not a guessed "Afi"
+                    # keyed lowercase, but the prose is searched for the
+                    # original spelling
                     key = (s.lower(), y)
                     ad_keys[key] = ("ambiguous" if key in ad_keys
                                     else (entry, s))
@@ -164,25 +145,11 @@ def parse_bibliography(bodies: list[str]) -> "dict | None":
 
 
 def link_citations(bodies: list[str], dropped: set) -> dict:
-    """
-    Bind in-text citations to the bibliography, driven from the bibliography.
-
-    The prose is never searched for anything shaped like a citation — it is
-    searched for the specific names and years the bibliography actually
-    holds. "New York: Harper, 1933" can never bind because no author is
-    called New; the junk that a general pattern must catch and filter is
-    simply never a candidate. A key naming two entries binds nothing.
-
-    Two styles, matching the corpus: author-date in running prose
-    ("Bernards (2019a)", "(see Adams 1971)", "(AFI 2010:1)"), and Chicago
-    short-form inside NOTE paragraphs only, where the italic title names the
-    work ("Altgeld, <i>Live Questions</i>, p. 525"). Note paragraphs are the
-    boundary because running prose italicises titles in passing mention,
-    and a mention is not a citation.
-
-    Unlike every other linker here this one rewrites inside running
-    sentences, so each edited page must read back word-for-word identical —
-    a page that does not is reverted whole and counted, never shipped.
+    """Bind in-text citations to the bibliography, searching the prose only
+    for the names and years it holds. A key naming two entries binds nothing.
+    Author-date binds in any prose; Chicago short form only inside note
+    paragraphs, since prose italicises titles in passing mention. An edited
+    page that does not read back word-for-word identical is reverted whole.
     """
     stats = {"authordate": 0, "chicago": 0, "ambiguous": 0,
              "reverted": 0, "entries": 0}
@@ -197,9 +164,7 @@ def link_citations(bodies: list[str], dropped: set) -> dict:
     NOTE_P = re.compile(r"<(p|li)[^>]*(?:id=\"(?:note-|fn-)[^\"]*\")[^>]*>"
                         r"|<(p|li)[^>]*>\s*(?:<sup>|\d{1,3}[.)]\s)")
 
-    # entry patterns depend only on the bibliography, never the page —
-    # compiling them inside the page loop cost pages x entries compiles
-    # and could churn Python's regex cache on a large bibliography (E5)
+    # compiled once: they depend only on the bibliography
     ad_pats = [((form, year), (entry, spelling),
                 re.compile(re.escape(spelling)
                            + r"(?:’s|'s)?(?:\s+et\s+al\.?)?[,\s]*\(?\s*"
@@ -212,7 +177,6 @@ def link_citations(bodies: list[str], dropped: set) -> dict:
         before = _strip_tags(body).split()
         edits = []
 
-        # author-date, in any prose on the page
         for (form, year), (entry, spelling), pat in ad_pats:
             for m in pat.finditer(body):
                 if not _outside_markup(body, m.start(), m.end()):
@@ -222,7 +186,6 @@ def link_citations(bodies: list[str], dropped: set) -> dict:
                               f'#{entry["id"]}">{body[m.start():m.end()]}</a>',
                               "authordate"))
 
-        # Chicago short form, inside note paragraphs only
         for bm in re.finditer(r"<(p|li)([^>]*)>(.*?)</\1>", body, re.S):
             if not NOTE_P.match(bm.group(0)):
                 continue
@@ -251,13 +214,8 @@ def link_citations(bodies: list[str], dropped: set) -> dict:
 
         if not edits:
             continue
-        # apply without overlaps, last first so offsets hold. Two keys can
-        # match from the same place: "Meulemann, H. (2008a) ‘Introduction’,
-        # in Meulemann (ed.) (2008)" keys its entry on 2008a and on 2008,
-        # and "Meulemann (2008a, p.9)" matches both. The longer is the
-        # citation; which came first was the order a set listed the years
-        # in, a different one in every process, and Theories of Social
-        # Capital linked "(2008a" in one build and "(2008" in the next.
+        # apply without overlaps, last first so offsets hold. Where two keys
+        # match from one place (2008a and 2008), the longer wins.
         edits.sort(key=lambda t: (t[0], t[1]), reverse=True)
         taken_from = len(body) + 1
         applied = []
@@ -267,8 +225,7 @@ def link_citations(bodies: list[str], dropped: set) -> dict:
             body = body[:a] + new + body[z:]
             taken_from = a
             applied.append(kind)
-        # The assertion this linker is not allowed to ship without: an
-        # anchor adds no words, so the page must read back identical.
+        # an anchor adds no words, so the page must read back identical
         if _strip_tags(body).split() != before:
             stats["reverted"] += 1
             continue

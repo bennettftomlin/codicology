@@ -1,9 +1,6 @@
-"""The book's notes, linked both ways where the binding is certain: a notes
-section known by its name and by the numbered entries that follow it, its
-groups by the ways a book names them, calls in the body aligned with
-entries chapter by chapter, footnotes at a page's foot (by its rule, or by
-the layout's own word for them), and a raised figure that is an edition's
-number and not a call.
+"""The book's notes, linked both ways where the binding is certain: notes
+sections and their groups, body calls aligned with entries chapter by
+chapter, and footnotes at a page's foot.
 """
 from __future__ import annotations
 
@@ -15,11 +12,8 @@ from .model import Page
 
 
 def footnote_share(pages: "list[Page]") -> "list[float]":
-    """For each page, how much of its foot the layout itself called
-    footnotes: of the words from its first Footnote block on, the share in
-    Footnote blocks. 0 on a page with no Footnote block. The foot linker
-    takes a page the layout has named this way at its word (see
-    link_footnotes)."""
+    """For each page, of the words from its first Footnote block on, the
+    share in Footnote blocks (0 with none)."""
     out = []
     for p in pages:
         first = next((k for k, b in enumerate(p.blocks) if b.label == "Footnote"), None)
@@ -36,107 +30,49 @@ def footnote_share(pages: "list[Page]") -> "list[float]":
 NOTE_ENTRY = re.compile(r"<p>\s*<sup>\s*(\d{1,3})\s*</sup>")
 
 
-# FOOTNOTES and ENDNOTES included: one book heads every chapter-end notes
-# section "FOOTNOTES", and the bare word blocked all of them — the linker,
-# the group walk, and the rank probe all gate on this one pattern. The word
-# must still be the whole heading.
-#
-# And the word a publisher puts before it. Every heading on the shelf that
-# says "notes" was listed on 12 November 2026, 151 books: besides the bare
-# word there are "REFERENCE NOTES" (Allen's Reconstruction, whose 192
-# markers all stayed plain for it) and "End Notes" written as two words.
-# Everything else that says the word is a heading ABOUT something ("A Note
-# on the Text", "Notes on Contributors", "Notes payable to order") and is
-# still refused, because the designation must be the whole heading.
-#
-# "Source Notes" is refused too, though it reads like one of these. Both
-# books that have it are field manuals whose source notes are a list keyed
-# by page, not numbered notes, and admitted, the heading made a notes
-# section of FM 3-06's back matter: a stray raised 2 in the body was bound
-# to the second sense of a word in the glossary, thirty-eight pages on.
-# The first whole-shelf run found it; the link probe, which skips a book
-# with so few markers, had not.
+# The designation must be the whole heading: "A Note on the Text" is not a
+# notes section. "Source Notes" is left out: field manuals key them by page.
 _NOTES_WORDS = r"(?:(?:FOOT|END|REFERENCE)[\s-]*)?NOTES?"
 
 
 NOTES_HEAD = re.compile(rf"<h\d[^>]*>\s*{_NOTES_WORDS}\s*</h\d>", re.I)
 
 
-# A publisher may call the same thing by the other name: one book heads its
-# endnotes "References" and then groups them PREFACE, INTRODUCTION, CHAPTER
-# 1…, numbered from 1 in each — a notes section in every respect but the
-# word. Nothing was found, so nothing was grouped, and all 810 of its
-# markers stayed plain.
-#
-# It is a SEPARATE pattern because the word carries different weight in the
-# two questions asked of it. "Where does the back-of-book section start?"
-# may read References; "how many notes sections does this book have?" may
-# not, because a repeated NOTES head means chapter endnotes while a
-# repeated REFERENCES head is nearly always the running head over one
-# back-of-book section. Answering the second with this pattern sent that
-# same book down the chapter-endnotes path, where position alone scopes
-# the markers: 190 links, and chapters five, six and eight all pointed at
-# the preface's only citation.
-#
-# The word decides nothing beyond the start, which is what makes it safe
-# there: an author-date bibliography under the same heading opens no group,
-# because a group needs a chapter head, and its entries carry no numbers,
-# so the ungrouped fallback refuses it for want of an ascending run. A
-# section has to be shaped like notes to be read as notes.
+# Also admits REFERENCES, for finding where the back-of-book notes start
+# only. Not for counting notes sections: a repeated REFERENCES head is
+# usually a running head over one section, not chapter endnotes.
 NOTES_SECTION_HEAD = re.compile(
     rf"<h\d[^>]*>\s*(?:{_NOTES_WORDS}|REFERENCES?)\s*</h\d>", re.I)
 
 
-# The names a notes section gives its groups. Chapter forms, spelled out or
-# numbered — and the sections a book's front and back matter use, because a
-# book that annotates its introduction gives those notes a group of their
-# own. Missing that group does not merely lose it: groups pair by position,
-# so an unrecognised first group shifts every one after it by one, and the
-# markers then link confidently to the wrong chapter's citations.
-#
-# A notes section may also say whose notes they are in so many words:
-# Cressey's Other People's Money heads its groups "Notes to Chapter 1",
-# and none of the five was a head, so its 102 markers had five groups too
-# few to pair with.
+# The names a notes section gives its groups, front and back matter
+# included: groups pair by position, so one missed group shifts every
+# pairing after it.
 GROUP_NAMES = (r"(?:NOTES\s+(?:TO|FOR)\s+(?:THE\s+)?)?"
                r"(?:CHAPTER\s+[A-Z\-]+|CHAPTER\s+\d{1,3}"
                r"|INTRODUCTION|PREFACE|PROLOGUE|FOREWORD|FORWARD"
                r"|CONCLUSION|EPILOGUE|AFTERWORD|POSTSCRIPT)")
 
 
-# Inline markup between the heading and its words is invisible to a reader
-# and fatal to a pattern that does not expect it: Work, Sex & Power sets
-# every one of its eighteen group heads as <h2><i>Chapter One</i></h2>, and
-# not one was recognised, so all 359 of its markers went unlinked. The
-# designation must still be the WHOLE heading — a heading that merely opens
-# with the word is prose, not a head.
+# Inline markup may wrap the words. The designation must be the whole
+# heading.
 GROUP_HEAD = re.compile(
     r"<(h[1-6]|p)\b[^>]*>\s*(?:<[^/][^>]*>\s*)*"
     r"(" + GROUP_NAMES + r")"
     r"\s*(?:</[a-zA-Z]+>\s*)*</\1>", re.I)
 
 
-# A group's head may carry the chapter's title after its number: The War
-# Correspondent heads its eight "CHAPTER 3. JOURNALISM, OBJECTIVITY AND
-# WAR". GROUP_HEAD wants the designation to be the whole heading, for the
-# reason given above, so not one of the eight opened a group and all 188
-# markers stayed plain. Here the heading must be a HEADING (a paragraph
-# that opens "Chapter 3: see…" is somebody's note), the number must be
-# one the strict parsers accept, and a mark must stand between it and the
-# title, which is what tells "CHAPTER 3. THE PRESS" from a heading that
-# merely begins with the words.
+# A group head with the chapter's title after its number ("CHAPTER 3. THE
+# PRESS"). Must be a heading (a paragraph opening "Chapter 3: see" is a
+# note), and a mark must stand between number and title.
 GROUP_HEAD_TITLED = re.compile(
     r"<(h[1-6])\b[^>]*>\s*(?:<[^/][^>]*>\s*)*"
     rf"CHAPTER\s+(\d{{1,3}}|[IVXL]{{1,7}}|{_NUMBER_WORD})(?!\w)"
     r"\s*[.:—–-]\s*\S", re.I)
 
 
-# And a group may be named by where in the book its notes belong and by
-# nothing else. Ste. Croix's Class Struggle in the Ancient Greek World
-# numbers its notes afresh in every section of every chapter and heads each
-# group with the section's designation alone: "[I.ii]", "[IV.vi]". Thirty-
-# eight heads, not one of them a head. The whole heading must be the
-# designation: numerals joined by full stops, in brackets or not.
+# A group headed by a section designation alone ("[I.ii]"): the whole
+# heading must be numerals joined by full stops, bracketed or not.
 _SECTION_NUMERAL = r"(?:[IVXL]{1,7}|[ivxl]{1,7}|\d{1,3})"
 
 
@@ -155,16 +91,8 @@ _HEAD_THEN_FIRST = re.compile(
 
 def _notes_follow(bodies: list[str], page: int, pos: int) -> bool:
     """Whether what stands under a NOTES head is notes: a numbered entry,
-    in any dress the parsers read, before the page after next begins.
-
-    The word alone is not the thing. A field manual sets a caution under
-    the heading NOTE two dozen times, and Small is Necessary opens with a
-    one-page NOTE on its terms; each was counted as a notes section. The
-    count decides which linker a book gets, and the first such heading is
-    where the back-of-book section is taken to begin, so that one page cost
-    Small is Necessary 361 links: its real Notes, two hundred pages on,
-    were read as the tail of a section that had begun in the front matter.
-    """
+    in any dress the parsers read, before the page after next begins. The
+    word alone may head a caution or a note on terms."""
     under = bodies[page][pos:]
     if page + 1 < len(bodies):
         under += bodies[page + 1]
@@ -172,13 +100,8 @@ def _notes_follow(bodies: list[str], page: int, pos: int) -> bool:
         NOTE_ENTRY, NOTE_ENTRY_PLAIN, NOTE_ENTRY_LI, NOTE_ENTRY_BARE))
 
 
-# The head may come back as a plain paragraph that says "Notes": Decolonising
-# the University sets three of its chapters' notes under one, and the
-# calls of each were bound to the next chapter's notes that had a heading
-# — notes 1 to 12 of another chapter, confidently and wrongly — and the
-# rest left plain. A paragraph is weaker evidence than a heading, so it
-# stands for one only where the entries under it count 1, 2, 3, the floor
-# the headless sections are held to.
+# A plain paragraph saying "Notes" is weaker evidence than a heading, so it
+# counts only where the entries under it run 1, 2, 3.
 PARA_NOTES_HEAD = re.compile(
     rf"<p[^>]*>\s*(?:<(b|i|strong|em)>\s*)?{_NOTES_WORDS}\s*(?:</\1>\s*)?</p>",
     re.I)
@@ -186,7 +109,6 @@ PARA_NOTES_HEAD = re.compile(
 
 def _counts_from_one(bodies: list[str], page: int, pos: int) -> bool:
     # the rest of the page: a first note can run to a paragraph
-    # (Decolonising the University p92: 800 characters before note 2)
     tail = bodies[page][pos:]
     ns = [n for _, n in sorted(
         (m.start(), int(m.group(1)))
@@ -195,13 +117,8 @@ def _counts_from_one(bodies: list[str], page: int, pos: int) -> bool:
     return ns[:3] == [1, 2, 3]
 
 
-# A table can carry its own notes under a "Notes" line, numbered from 1 and
-# called from its cells: Sticky Power's Table 5.1 sets ten of them after its
-# "Source:" line. That head opens no notes section, but counted as one it
-# told the build the book's numbered calls were endnotes, the footnote pass
-# was refused its numbers, no section was found to bind them to, and none of
-# the book's two hundred footnotes was linked. A head with nothing between
-# it and a table's end but a line or two of source belongs to the table.
+# A notes head right after a table (at most a source line or two between)
+# is the table's own notes, not a notes section.
 _TABLE_TAIL = re.compile(
     r"</table>\s*(?:</div>\s*)?(?:<p\b[^>]*>(?:(?!</?(?:p|h\d|table)\b).){0,600}</p>\s*){0,2}$",
     re.S | re.I)
@@ -233,10 +150,8 @@ def count_notes_heads(bodies: list[str]) -> int:
 
 
 def notes_section_start(bodies: list[str]) -> "int | None":
-    """The page the back-of-book notes begin on: the first with a notes
-    head (or the other name for one) that notes follow. A book none of
-    whose heads is followed by anything this can read keeps its first, as
-    before: the parser may still find what this glance did not."""
+    """The page the back-of-book notes begin on: the first notes head that
+    notes follow, else the first notes head at all."""
     first = None
     for i, b in enumerate(bodies):
         if not NOTES_SECTION_HEAD.search(b):
@@ -250,12 +165,8 @@ def notes_section_start(bodies: list[str]) -> "int | None":
 
 def _bare_numbered(bodies: list[str], start: int) -> bool:
     """Whether the notes section opening at START numbers its entries bare,
-    "1 Source…" — at least ten such entries, and not one in any other dress
-    before the section ends. A single "1." or superscript entry says the
-    book uses that form, and then a bare numeral is somebody's citation
-    running on from the page before. Ten, because a notes section set this
-    way runs to dozens of entries, while three bare numerals were the panel
-    labels of a figure in FM 31-70's appendix, under a REFERENCES head."""
+    "1 Source…": at least ten such entries (a few may be figure labels), and
+    none in any other dress before the section ends."""
     rank = re.search(rf"<(h[1-6])[^>]*>\s*{_NOTES_WORDS}\s*</\1>",
                      bodies[start], re.I)
     stop = rf"<{rank.group(1)}[^>]*>" if rank else r"<h1[^>]*>"
@@ -277,9 +188,7 @@ def parse_notes_section(bodies: list[str], title_heads: bool = False
 
     Returns (first_notes_page, groups) where each group is the notes of one
     chapter, in order, as (page_index, number, match_start). A note is a
-    paragraph that OPENS with a superscript number — the position is what
-    tells a citation apart from a marker in running prose, which never leads
-    its paragraph.
+    paragraph that opens with its number; a call in prose never does.
     """
     start = notes_section_start(bodies)
     if start is None:
@@ -324,17 +233,9 @@ def parse_notes_section(bodies: list[str], title_heads: bool = False
                 heads.append((m.start(), "group", no))
         for m in GROUP_HEAD_SECTION.finditer(b):
             heads.append((m.start(), "group", None))
-        # A heading with nothing to say it is a chapter's, whose first
-        # entry follows at once: How America Became Capitalist heads the
-        # notes to its epigraph and its introduction with their titles
-        # alone, before "1. The Origins of Colonial Society", and entries
-        # are kept only once a group is open, so 56 notes were read past
-        # and the 56 calls in front of chapter one had nothing to pair with.
-        # The entry that follows must be the first, as a group's is, and
-        # such a heading counts only AHEAD of the first group a pattern
-        # does recognise — a preface's, an epigraph's, an introduction's.
-        # A section none of whose heads can be read must still be refused
-        # rather than guessed at (see the test of that name).
+        # Any heading followed at once by entry 1 opens a group, but only
+        # ahead of the first recognised group (a preface's, an epigraph's).
+        # A section none of whose heads can be read is still refused.
         taken = {pos for pos, _, _ in heads}
         for m in _HEAD_THEN_FIRST.finditer(b):
             if m.start() not in taken \
@@ -372,25 +273,9 @@ def parse_notes_section(bodies: list[str], title_heads: bool = False
             group_nos.append(n)
         elif current is not None:
             if n == 1 and current and current[-1][1] > 1:
-                # The numbering came back to 1. A book restarts its
-                # notes at 1 only where a new chapter's notes begin, so
-                # the section's own sequence declares the boundary — a
-                # structural fact no typographic pattern can supply, and
-                # the only evidence available when a head is dressed in
-                # a way the patterns miss. Gendzier's Development
-                # Against Democracy heads all eight of its groups and
-                # four are invisible here: three wrap the number in
-                # <i>, and chapter four's is a centred paragraph with a
-                # <br/> inside it. Eight groups parsed as four, too far
-                # from the body's eight to pair, and all 705 markers
-                # went unlinked.
-                #
-                # A RETURN TO 1 specifically, not any number that fails
-                # to climb: a repeated or misread number is a damaged
-                # entry, and splitting on one would invent a group and
-                # shift every pairing after it. The numbering must also
-                # have climbed above 1 first, so a group whose own
-                # first entries read 1, 1 stays whole.
+                # A return to 1 opens a new group where its head went
+                # unread. Only a return to 1 after climbing past it: any
+                # other failure to climb is a damaged entry.
                 current = []
                 groups.append(current)
                 group_nos.append(None)
@@ -409,18 +294,9 @@ def _lists_inside_notes(stream: list) -> set:
     """Which entries of a notes section are a numbered list inside a note,
     as positions in `stream` ((page, pos, kind, number), in reading order).
 
-    A return to 1 is how a notes section says a new chapter's notes begin
-    where its head went unread (see parse_notes_section). But a note may
-    itself hold a numbered list, and that returns to 1 as well: KGB: Masters
-    of the Soviet Union has one "1." inside note 15 of a chapter, and the
-    phantom group it opened put every later group one out against the
-    body's, so that 643 markers, the whole book's, were refused.
-
-    What tells the two apart is what comes after. A chapter's notes go on
-    from 1; a list inside note 15 is followed by note 16. So a run that
-    climbs from 1 by ones, begun where the numbers had passed 1 and with
-    no head before it, is a list inside a note exactly when the entry
-    after it is the next number of the notes it interrupted.
+    A run climbing from 1 mid-group is such a list, not a new group, when
+    the entry after it continues the interrupted numbering (note 15, a list,
+    note 16).
     """
     skip: set = set()
     prev = None                 # the last note of the group being read
@@ -450,23 +326,8 @@ def _ungrouped_notes(bodies: list[str], start: int) -> list:
     """
     The whole notes section as one group, for a book that does not group.
 
-    Not every book divides its endnotes by chapter. A Critical History of
-    Poverty Finance cites author-date in the prose and keeps numbered notes
-    for archival sources only, so its twenty-one notes run 1 to 21 straight
-    through under a single "Notes" heading with no chapter heads at all. Every
-    entry was recognised and then discarded, because a group must be opened
-    before an entry has anywhere to go.
-
-    The absence of grouping is what makes this safe rather than risky: with
-    one sequence the numbers are unique across the whole book, so the scope
-    question the group machinery exists to answer does not arise — note 7 is
-    note 7 wherever it is cited. That is also the condition. The numbers must
-    climb without restarting; a section that starts over without a heading to
-    say so is genuinely ambiguous and keeps its refusal.
-
-    The section ends at the next part of the book. A bibliography or an index
-    opens with a heading of the notes head's own rank, and numbered entries
-    beyond that boundary are somebody else's.
+    Safe only because the numbers must climb without restarting, so each is
+    unique. The section ends at the next heading of the notes head's rank.
     """
     rank = re.search(rf"<(h[1-6])[^>]*>\s*{_NOTES_WORDS}\s*</\1>",
                      bodies[start], re.I)
@@ -499,10 +360,8 @@ def _ungrouped_notes(bodies: list[str], start: int) -> list:
 def _entry_anchor(entry: str, note_id: str, back_href: str, n: int):
     """
     (span, replacement) anchoring a note entry's opening with its id and
-    backlink, in whichever of the three renderings the entry uses — or None
-    when the entry's opening matches none of them, in which case the caller
-    must leave the marker unlinked: a forward href to an id that was never
-    written is a broken link.
+    backlink, or None when no rendering matches; the caller must then leave
+    the marker unlinked.
     """
     nm = NOTE_ENTRY.match(entry)
     if nm is not None:
@@ -512,16 +371,13 @@ def _entry_anchor(entry: str, note_id: str, back_href: str, n: int):
     if pm is not None:
         return pm.end(), (f'<{pm.group(1)} id="{note_id}">'
                           f'<a href="{back_href}">{n}.</a>')
-    # A bare-numbered entry (NOTE_ENTRY_BARE) keeps its own setting: no full
-    # stop is written that the book never printed.
+    # A bare-numbered entry gets no full stop the book never printed.
     bare = re.match(r"<(p|li)[^>]*>\s*(\d{1,3})(?=\s)", entry)
     if bare is not None and int(bare.group(2)) == n:
         return bare.end(), (f'<{bare.group(1)} id="{note_id}">'
                             f'<a href="{back_href}">{n}</a>')
-    # An entry inside a <br/>-divided run has no block of its own to carry
-    # the id, so the number itself becomes the anchor. The break and the
-    # space after it are reproduced exactly: they are the run's typesetting,
-    # and swallowing them would run two notes together on one line.
+    # An entry in a <br/>-divided run: the number carries the id. Keep the
+    # break and space, or two notes run together.
     bm = re.match(r"(<br\s*/?>)(\s*)(\d{1,3})\.", entry)
     if bm is not None:
         return bm.end(), (f'{bm.group(1)}{bm.group(2)}'
@@ -530,31 +386,23 @@ def _entry_anchor(entry: str, note_id: str, back_href: str, n: int):
     if bb is not None and int(bb.group(3)) == n:
         return bb.end(), (f'{bb.group(1)}{bb.group(2)}'
                           f'<a id="{note_id}" href="{back_href}">{n}</a>')
-    # An item its list numbers: the list draws the figure, so there is none
-    # to make a link of; the item takes the id, and the call reaches it.
+    # An item its list numbers has no figure to link; the item takes the id.
     lm = re.match(r"<li\b([^>]*)>", entry)
     if lm is not None and "id=" not in lm.group(1) \
             and not re.match(r"<li\b[^>]*>\s*(?:<[^>]+>\s*)*\d", entry):
         return lm.end(), f'<li{lm.group(1)} id="{note_id}">'
     sm = re.match(r"(<br\s*/?>)(\s*)<sup>\s*(\d{1,3})\s*</sup>", entry)
     if sm is not None:
-        # the superscript is the book's own typesetting and stays; only the
-        # number inside it becomes the anchor, exactly as a first entry's does
+        # the superscript stays; the number inside it becomes the anchor
         return sm.end(), (f'{sm.group(1)}{sm.group(2)}<sup>'
                           f'<a id="{note_id}" href="{back_href}">{n}</a></sup>')
     return None
 
 
-# An entry the reading lost (a misread number, a dropped line) used to end
-# its group: entries were taken while each was the next number, so after a
-# missing 7 the 8, 9 and 10 were never looked for, and every call after 6
-# stayed plain. 2083 and 2106 lost some ninety links that way. The walk now
-# steps over up to ENTRY_GAP numbers, where what it steps to is borne out:
-# the entry after the gap is followed by its own next number (on its page or
-# the page after), and none of the numbers stepped over turns up later on the
-# page out of order. A lone higher number, a year or a page reference in a
-# note's own text, is followed by nothing and is not taken. The calls whose
-# entries were lost stay as printed.
+# The entry walk may step over up to ENTRY_GAP lost entries, where the entry
+# after the gap is followed by its own next number and none of the skipped
+# numbers turns up later on the page. A lone higher number (a year, a page
+# reference) is followed by nothing and is not taken.
 ENTRY_GAP = 2
 
 
@@ -571,12 +419,8 @@ def _steps_over_a_lost_entry(n: int, expect: int, later: "list[int]",
     return (n + 1) in later or (n + 1) in next_page()
 
 
-# An entry printed without the full stop its neighbours have: "<li>12 The
-# newspaper…" between "11." and "13.". The book's own setting is the dotted
-# one, so a bare numeral is not read as an entry in general (it is a page
-# number running on, or "75 per cent" opening a paragraph) — only where it is
-# the very next number after an entry just taken, and the entry straight
-# after it is its own next. 2083 lost calls 12, 18 and 34 to it.
+# An entry missing the full stop its neighbours have. A bare numeral is
+# usually something else ("75 per cent"), so it is taken only in sequence.
 def _bare_in_sequence(n: int, expect: int, taken: dict, after) -> bool:
     """Whether a bare-numbered entry n sits in sequence: n is wanted, n - 1
     was taken, and `after()` (the number of the next entry, dotted or
@@ -584,11 +428,8 @@ def _bare_in_sequence(n: int, expect: int, taken: dict, after) -> bool:
     return n == expect and (n - 1) in taken and after() == n + 1
 
 
-# A notes section may open with entries the list numbers itself: an <ol>
-# whose items carry no figure, the reader having left the numbering to the
-# list. Revolutionary Movements in Africa's chapter 10 sets notes 1 to 4
-# that way and "5." onwards in text, so its walk found no 1 and all 57
-# calls stayed plain. Such an item is entry (start + its place).
+# Entries an <ol> numbers itself, its items carrying no figure: such an item
+# is entry (start + its place).
 _COUNTING_LIST = re.compile(
     r"<ol(?![^>]*list-style-type:\s*none)([^>]*)>((?:(?!</ol>).)*)</ol>", re.S)
 
@@ -604,13 +445,9 @@ def _counted_list_entries(body: str, carry_from: "int | None" = None
     page goes on with a section begun on an earlier one."""
     out = []
     for lm in _COUNTING_LIST.finditer(body):
-        # Only a list standing directly under the notes head counts from
-        # its own start. Further on it is a list the page broke: Decolonising
-        # the University's chapter 8 sets note 1 under its head and notes 2
-        # to 21 on the next page as a fresh list, which counted from 1 put
-        # every one of them a number low. Such a list counts on from the
-        # notes before it instead, where it opens the page: nothing before
-        # it but the end of the note the page turned in.
+        # Only a list directly under the notes head counts from its own
+        # start. One opening a later page (only a carried note's end before
+        # it) counts on from the notes before it.
         heads = [m.end() for pat in (NOTES_HEAD, PARA_NOTES_HEAD)
                  for m in pat.finditer(body, 0, lm.start())]
         carried = None
@@ -643,20 +480,14 @@ _PART_HEAD = re.compile(r"<h([1-6])\b")
 def link_chapter_notes(bodies: list[str], dropped: set) -> dict:
     """
     Chapter-endnotes layout: a "Notes" section closes each chapter, entries
-    numbered from 1, markers scattered through the chapter body before it.
+    numbered from 1, markers in the chapter body before it.
 
-    The scoping needs no guessing of any kind — the sections partition the
-    book by position. Markers between one section and the next belong to the
-    next, and that is the whole rule; no reset detection, no chapter numbers,
-    no contents page. Entries may run past the section's first page, accepted
-    only while their numbers keep ascending by one, so a numbered list in the
-    following chapter's prose ("1. First, …") cannot be swallowed as more
-    notes.
+    Markers between one section and the next belong to the next. Entries
+    may run past the section's first page only while their numbers ascend
+    by one, so a numbered list in the next chapter's prose is not taken.
     """
     stats = {"linked": 0, "unlinked": 0, "sections": 0}
-    # Every Notes head a page holds: a short chapter's notes can end the
-    # page its predecessor's notes began, and a head missed there gives its
-    # chapter's calls to the next section.
+    # Every Notes head a page holds: a short chapter's notes can share a page.
     heads = []
     for i in range(len(bodies)):
         found = [(i, m.start()) for m in NOTES_HEAD.finditer(bodies[i])
@@ -665,14 +496,8 @@ def link_chapter_notes(bodies: list[str], dropped: set) -> dict:
             m = notes_head_on(bodies, i)
             found = [(i, m.start())] if m else []
         heads += found
-    # A section whose display heading the OCR dropped still announces
-    # itself: a bare chapter designation followed at once by entries
-    # numbered from one. One book lost a single FOOTNOTES head that way,
-    # and the cost was double — that chapter's high markers went unlinked,
-    # and its low markers bound BY POSITION to the next chapter's entries,
-    # confidently and wrongly. Three ascending entries are required, the
-    # same floor the single-section walk uses, so a chapter OPENING page
-    # ("Chapter III" over prose) can never qualify.
+    # A section whose notes heading was lost: a chapter designation followed
+    # at once by entries 1, 2, 3 (so a chapter's opening page never counts).
     head_pages = {i for i, _ in heads}
     for i, b in enumerate(bodies):
         if i in head_pages:
@@ -697,12 +522,8 @@ def link_chapter_notes(bodies: list[str], dropped: set) -> dict:
         carried: dict[tuple[int, int], int] = {}   # counted on from earlier notes
         expect = 1
         pi, from_pos = hp, hpos
-        # Where this section's notes must end: at the next section's head,
-        # on that head's own page too (a short chapter's notes can share a
-        # page with the next chapter's), and at the first heading after
-        # this head that opens another part of the book — a chapter's
-        # prose may follow its notes on the same page, and a numbered list
-        # in it ("1. First, …") is not more notes.
+        # This section's notes end at the next section's head, or at the
+        # first heading after this one of its rank or higher.
         stop_at = heads[k + 1] if k + 1 < len(heads) else (len(bodies), 0)
         own = re.match(r"<h([1-6])\b", bodies[hp][hpos:])
         rank = int(own.group(1)) if own else 2
@@ -720,10 +541,8 @@ def link_chapter_notes(bodies: list[str], dropped: set) -> dict:
         def inside(page: int, pos: int) -> bool:
             return not (page == hp and pos < from_pos) and (page, pos) < stop_at
         def entries_on(page: int) -> "list[tuple[int, int]]":
-            # all three entry forms gathered FIRST, then walked in page
-            # order with one ascending counter — three sequential passes
-            # shared the counter and a page whose entries alternate forms
-            # (sup 1, plain 2, sup 3) permanently skipped the later sup
+            # all entry forms gathered first, then walked in page order with
+            # one counter: a page may alternate forms
             return sorted(
                 [(m.start(), int(m.group(1)))
                  for pat in (NOTE_ENTRY, NOTE_ENTRY_PLAIN, NOTE_ENTRY_LI)
@@ -761,19 +580,15 @@ def link_chapter_notes(bodies: list[str], dropped: set) -> dict:
                     bodies[pi][:walk[0][0]]) and (not entries
                                                   or walk[0][1] != expect):
                 # the next chapter's prose, its calls first. Not where the
-                # notes have been running and the page's first entry is the
-                # next: a note carried over the page can hold a raised
-                # figure of its own (The Geopolitics of Green Colonialism,
-                # note 34's end over note 35).
+                # page's first entry is the next: a carried note can hold a
+                # raised figure.
                 break
             if pi > hp and walk and walk[0][1] != expect \
                     and walk[0][2] is not None and not _steps_over_a_lost_entry(
                         walk[0][1], expect,
                         [m for _, m in matches[walk[0][2] + 1:]], following):
-                # Notes go on over a page from its top, with the next
-                # number. A page whose first entry-shaped paragraph is not
-                # that is the next chapter's, and the "2. Second, …" of a
-                # list in its prose is not this section's note 2.
+                # Notes go on over a page with the next number; otherwise
+                # the page is the next chapter's.
                 break
             for pos, n, j in walk:
                 if j is None:
@@ -794,9 +609,7 @@ def link_chapter_notes(bodies: list[str], dropped: set) -> dict:
             if k + 1 < len(heads) and pi > heads[k + 1][0]:
                 break                       # never read into the next section
         # markers: strictly the body between the previous section's notes
-        # and this head. A chapter may open on the page its predecessor's
-        # notes end on, and its first calls are its own; calls after this
-        # head on its page are the next chapter's.
+        # and this head
         markers = []
         for bpi in range(max(prev_end[0], 0), hp + 1):
             for m in BODY_MARKER.finditer(bodies[bpi]):
@@ -812,10 +625,9 @@ def link_chapter_notes(bodies: list[str], dropped: set) -> dict:
         else:
             close = re.compile(r"</(?:p|li)>").search(bodies[last[0]], last[1])
             prev_end = (last[0], close.start() if close else last[1])
-        # A list counted on from the notes before it is taken only where
-        # the section then ends on the chapter's last call: a lost entry
-        # anywhere would put every note after it one out, and the totals
-        # would not meet.
+        # A list counted on from earlier notes is kept only if the section
+        # ends on the chapter's last call; otherwise a lost entry has put
+        # every later note one out.
         on = sorted(n for n, at in entries.items() if carried.get(at) == n)
         if on and markers and max(entries) != max(n for _, n, _ in markers):
             entries = {n: at for n, at in entries.items() if n < on[0]}
@@ -858,30 +670,16 @@ def find_body_marker_groups(bodies: list[str], stop: int,
                             climbed: int = 1, headless: bool = False
                             ) -> list[list[tuple[int, int, int]]]:
     """
-    Superscript markers in the prose, split into chapters by their own resets.
+    Superscript markers in the prose, split into chapters by their own resets
+    to 1.
 
-    Note numbering restarts at 1 every chapter, so the numbers themselves mark
-    the chapter boundaries: a marker at or below its predecessor after an
-    ascending run means a new chapter has begun. No table of contents is
-    consulted — the markers carry their own structure.
-
-    `climbed` is how far the run before a 1 must have got for that 1 to open
-    a chapter, and no single value of it is right for every book. Two 1s in
-    a row are a chapter with one note followed by the next chapter, or one
-    chapter citing its first note twice, and nothing in the body tells them
-    apart — the marker after both readings is 2. So the caller tries both
-    and lets the notes section, which knows how many chapters it has,
-    decide; see `_best_body_groups`.
+    `climbed` is how far the run before a 1 must have got for it to open a
+    chapter. No one value suits every book (two 1s in a row may be a
+    one-note chapter or a re-citation), so the caller tries several and the
+    notes section decides; see `_best_body_groups`.
 
     `headless` also opens a chapter where the numbers fall to 2 or 3 and
-    climb from there, with no 1 before them: a chapter whose first call was
-    not read as one. Burning Up's tenth chapter lost its 1, so the run went
-    "…44, 45, 2, 3, 4" and was read as chapter nine citing its early notes
-    again: forty-three calls opened the ninth chapter's notes, and every
-    chapter after it was paired one group out, 104 calls in all. A
-    re-citation falls and comes straight back ("…16, 17, 2, 18"); this
-    falls and stays down for two more calls. It is one more reading for the
-    notes section to choose between, not a rule.
+    keep climbing (a lost 1); a re-citation falls and comes straight back.
     """
     # flatten first: the reset test needs one-marker lookahead
     stream: list[tuple[int, int, int]] = []
@@ -894,22 +692,9 @@ def find_body_marker_groups(bodies: list[str], stop: int,
     current: list[tuple[int, int, int]] = []
     prev = 0
     for k, (i, n, pos) in enumerate(stream):
-        # A chapter start resets the count to exactly 1 and stays low; a
-        # re-citation dips and then returns high. "…16, 17, 2, 18…" is the
-        # author citing note 2 again, and calling it a chapter would bind that
-        # marker to the NEXT chapter's note 2 — a wrong link found by this
-        # module's own regression test before any reader could find it.
+        # A chapter start resets to exactly 1 and stays low; a re-citation
+        # dips and returns high, so the marker after a 1 decides.
         nxt = stream[k + 1][1] if k + 1 < len(stream) else None
-        # What tells a chapter boundary from an author citing note 1 again
-        # is the marker AFTER it: a new chapter goes on to 2, a re-citation
-        # returns to wherever the chapter had got to. Requiring the run
-        # before it to have reached 3 as well was a second guard on the
-        # same thing, and it cost more than it caught — a chapter with one
-        # or two notes never reaches 3, so its markers were absorbed by the
-        # next chapter and the body came up short of the notes. Measured
-        # over every built book, dropping it links 365 markers that went
-        # plain — one book from none to 296 — puts not one link in the
-        # wrong chapter, and costs a single marker in a single book.
         if n == 1 and prev >= climbed and (nxt is None or nxt <= 3):
             if current:
                 groups.append(current)
@@ -930,71 +715,37 @@ def find_body_marker_groups(bodies: list[str], stop: int,
 NOTE_ENTRY_PLAIN = re.compile(r"<p>\s*(\d{1,3})\.\s+\S")
 
 
-# The layout pass does not render a notes section consistently: The Invisible
-# Government's ran ten pages and came back as <h2> heads with <p> entries on
-# most, but one page as bare <b> heads with <ol><li> entries. Same printed
-# convention, two renderings — both must parse or every group after the odd
-# page is silently lost.
+# The layout pass may render some notes pages as lists; both forms must parse.
 NOTE_ENTRY_LI = re.compile(r"<li[^>]*>\s*(\d{1,3})\.\s+\S")
 
 
-# A book may hang its note numbers in a column with no full stop at all:
-# "1  James Joyce, Ulysses…". How the West Came to Rule does, as a list on
-# its first notes page and as paragraphs after that, and every pattern here
-# wanted "1." or a superscript — its notes section parsed empty and all
-# 1,667 markers went plain. A bare numeral opening a paragraph is too
-# ordinary to trust everywhere (a citation continued from the page before can
-# open with a page number), so this form is read only in a notes section
-# that shows no other: see _bare_numbered.
+# An entry number with no full stop: "1  James Joyce, Ulysses…". Too ordinary
+# to trust everywhere, so read only where _bare_numbered says so.
 NOTE_ENTRY_BARE = re.compile(
     r"<(?:p|li)[^>]*>\s*(\d{1,3})\s+(?=[^\W\d_]|[‘“'\"(\[<])")
 
 
-# A run of notes may be set as ONE paragraph, its entries divided by <br/>
-# rather than by blocks. Every pattern above anchors the number to a block's
-# opening, so only the run's first line is seen and the group's highest note
-# stops there — every marker past it has nothing to point at. Two such runs,
-# both at a chapter's tail, cost one book 34 links.
+# A run of notes set as one paragraph, its entries divided by <br/>.
 NOTE_ENTRY_BR = re.compile(r"<br\s*/?>\s*(\d{1,3})\.\s+\S")
 
 
-# The same run set the other way: the number in a superscript and no period
-# after it, which is how a book that superscripts its entry numbers renders a
-# column the layout pass failed to split. Eagle Forgotten hides 67 entries in
-# four such paragraphs, and 69 of its markers went plain for want of them.
+# The same run with superscript numbers and no period.
 NOTE_ENTRY_BR_SUP = re.compile(r"<br\s*/?>\s*<sup>\s*(\d{1,3})\s*</sup>")
 
 
-# And the bare dress: How the West Came to Rule lost notes 60 to 87 into one
-# paragraph, "<p>59 Shaw,<br/>60 ĪnalcIk,<br/>61 Coles,…".
+# And with bare numbers: "<p>59 Shaw,<br/>60 Inalcik,…".
 NOTE_ENTRY_BR_BARE = re.compile(
     r"<br\s*/?>\s*(\d{1,3})\s+(?=[^\W\d_]|[‘“'\"(\[<])")
 
 
 def _br_run_notes(body: str, sup: bool = False, bare: bool = False) -> list:
-    """The note entries a paragraph hides behind its <br/>s.
+    """The note entries a paragraph hides behind its <br/>s, as (position of
+    the <br/>, "note", number).
 
-    Returned as (position, "note", number), the position being the <br/>
-    that opens each — which is where the anchor step rewrites.
-
-    `sup` picks the rendering. A book that numbers its entries "1. Source…"
-    continues a run as "<br/>2. Source…"; a book that superscripts them
-    writes "<sup>2</sup>Source…" with no period. `bare` is the third dress,
-    "<br/>2 Source…", read only in a section _bare_numbered says is set that
-    way. All are the same column of notes with the same break between them,
-    and the opening of the paragraph says which one this book uses — so they
-    are never mixed, and a run is only ever read in the dress its own first
-    entry wears.
-
-    The guard against reading an ordinary line break this way is the
-    numbering. The paragraph must already BE a note entry, so a block of
-    running prose is never examined, and the numbers must climb from the
-    one the paragraph opens with. A note that merely carries a <br/> before
-    a numeral — a date, an address, a line of verse, a table of figures —
-    does not climb, and then none of its lines are taken. Refusing the
-    whole paragraph rather than its first few lines is deliberate: a run
-    read half-way would end its group early, which is the very failure
-    this exists to repair.
+    `sup` and `bare` pick the rendering; a run is read only in the dress its
+    own first entry wears. The paragraph must open as a note entry and every
+    number must climb, or none of its lines is taken: a run read half-way
+    would end its group early.
     """
     head, tail = ((NOTE_ENTRY, NOTE_ENTRY_BR_SUP) if sup
                   else (NOTE_ENTRY_BARE, NOTE_ENTRY_BR_BARE) if bare
@@ -1015,45 +766,27 @@ def _br_run_notes(body: str, sup: bool = False, bare: bool = False) -> list:
     return out
 
 
-# The period is optional: Beyond Money heads its note groups "1 capital and
-# crises" where another book writes "1. Capital and crises", and requiring
-# the dot cost it every one of its 410 links — no head parsed, so no group
-# ever opened and every entry was discarded before it could be paired.
+# The period is optional: "1 capital and crises".
 GROUP_HEAD_NUMBERED = re.compile(r"<h\d[^>]*>\s*(\d{1,2})\.?\s+\S")
 
 
 GROUP_HEAD_NUMBERED_B = re.compile(r"<b>\s*(\d{1,2})\.\s+\S")
 
 
-# A book may number its chapters in Roman, and then its endnote groups are
-# headed "I.", "II.", "III." where another book heads them "1.". Schwartz's
-# Chinese Communism does, and without this every one of its 697 markers went
-# unlinked: no head was recognized, so no group ever opened.
 GROUP_HEAD_ROMAN = re.compile(r"<h\d[^>]*>\s*([IVXL]{1,6})\.\s")
 
 
-# The same book set twelve of its thirteen group heads as headings and one as
-# an ordinary paragraph, so the paragraph form has to parse too — but it is
-# the risky one, because a note continuing across a page break also opens a
-# paragraph. Three things keep it honest: the block must stand alone and end
-# right there, it must be short the way a title is and not a citation, and it
-# must not be an author's initials, which is how "I. V. Stalin" opens a note
-# in exactly the literature this pattern reads.
+# A roman group head set as a paragraph. A carried note also opens a
+# paragraph, so the block must be short, stand alone, and not open with an
+# author's initials ("I. V. Stalin").
 GROUP_HEAD_ROMAN_P = re.compile(
     r"<p[^>]*>\s*([IVXL]{1,6})\.\s+(?![A-Z]\.)(?:<[^>]+>|[^<]){1,70}</p>")
 
 
 def normalize_note_heads(bodies: list[str]) -> int:
     """
-    Promote bold blocks that the notes parser recognizes as group heads into
-    the heading form their siblings use.
-
-    The layout pass rendered one notes page's heads as bare <b> where every
-    other page used <h2>. The parser learned to read both — but once a bold
-    block is identified as a head, the markup itself should say so: the
-    reader gets one consistent rendering, not a page that silently differs.
-    Only pages inside the notes section that carry note entries are touched,
-    and only standalone bold blocks; bold inside a sentence stays emphasis.
+    Promote standalone bold blocks the notes parser reads as group heads to
+    <h2>, on notes-section pages that carry entries.
     """
     start = notes_section_start(bodies)
     if start is None:
@@ -1077,14 +810,9 @@ def normalize_note_heads(bodies: list[str]) -> int:
 FOOTNOTE_SYMBOLS = ("\\*\\*", "\\*", "†", "‡")
 
 
-# A paragraph shaped like a footnote entry: opening with a marker — numbered
-# or symbol, possibly already wrapped in its link by the symbol pass — and
-# then saying something.
-# A paragraph shaped like a foot: opening with its marker, then saying
-# something. The marker may be set as plain text ("1. According to…") or as a
-# superscript ("<sup>2</sup> See:…") — one book uses both, page by page, and
-# only the first was understood, which cost it 52 of its 63 footnotes. It may
-# also already be wrapped in its link by the symbol pass.
+# A paragraph shaped like a foot: opening with its marker (plain or
+# superscript, perhaps already linked by the symbol pass), then saying
+# something.
 FOOT_MARK = r"(?:<sup>\s*)?(?:<a[^>]*>)?\s*(?:\*{1,2}|†|‡|\d{1,3}[.)]?)\s*" \
             r"(?:</a>)?\s*(?:</sup>)?"
 
@@ -1092,26 +820,16 @@ FOOT_MARK = r"(?:<sup>\s*)?(?:<a[^>]*>)?\s*(?:\*{1,2}|†|‡|\d{1,3}[.)]?)\s*" 
 FOOT_SHAPE = re.compile(r"<p[^>]*>\s*" + FOOT_MARK + r"\s*\S")
 
 
-# The same thing with its number captured: what a foot entry is, wherever the
-# page happens to put the block.
-#
-# A raised number needs no space after it: its closing tag already ends it.
-# Gilded Rage sets each foot as "<sup>1</sup><a href=…>", the address hard
-# against the number, and 255 of its calls stayed plain for want of a space
-# a later pass puts there.
+# The same with its number captured. A raised number needs no space after it.
 FOOT_ENTRY = re.compile(r"<(p|li)\b[^>]*>\s*(?:<sup>\s*)?(\d{1,3})[.)]?\s*"
                         r"(?:</sup>\s*|\s+)(?=\S)")
 
 
 def _looks_like_foot_block(below: str) -> bool:
     """
-    Is what follows the rule a footnote block, judged by shape alone?
-
-    A footnote block opens with a foot and is feet nearly throughout. A
-    section divider is followed by a heading, or by running prose that no
-    footnote block contains. Size says nothing — a scholarly page can carry
-    more annotation than text — so the test is where the words live: nearly
-    all of them inside foot-shaped paragraphs.
+    Is what follows the rule a footnote block, judged by shape alone: no
+    heading, opening with a foot, and nearly all its words in foot-shaped
+    paragraphs?
     """
     if re.search(r"<h[1-6][\s>]", below):
         return False
@@ -1138,24 +856,12 @@ def _foot_block_without_a_rule(body: str) -> int:
     """
     Where the feet begin on a page the layout gave no rule, or 0 if unsure.
 
-    The printed rule is what normally separates the body from its feet, and
-    where the recogniser sees one there is nothing to guess. It does not
-    always see one: seven pages of When Protest Becomes Crime carry a plain
-    foot block under no rule at all, and the pass skipped them at its first
-    line.
-
-    What stands in for the rule is where the feet sit and how they open. A
-    footnote block is the LAST thing on its page and every paragraph in it
-    leads with its own number — and a paragraph never leads with a
-    superscript otherwise, which is the same reasoning the endnote parser
-    uses to tell a citation from a marker in running prose. So the trailing
-    run of such paragraphs is the block, and it counts only if what precedes
-    it is real prose: a page that is nothing but numbered paragraphs is a
-    list, or a notes page, and neither is a page with feet under it.
+    The block is the trailing run of paragraphs that lead with a superscript
+    (prose never does), and counts only with real prose above it: a page of
+    nothing but numbered paragraphs is a list or a notes page.
     """
     # The feet may be a list closing the page, every item opening with its
-    # number: Disturbing Times sets seventeen pages' notes that way with no
-    # rule over them, and 53 calls in three books stayed plain.
+    # number.
     tail = re.search(r"<ol\b[^>]*>((?:(?!</ol>).)*)</ol>\s*$", body, re.S)
     if tail:
         items = re.findall(r"<li\b[^>]*>(.{0,40})", tail.group(1), re.S)
@@ -1189,15 +895,9 @@ def _bare_feet_without_a_rule(body: str) -> int:
     """Where the feet begin on a page with no rule whose feet are numbered
     plainly, or 0.
 
-    Disturbing Times prints its feet "20 Kurt W. Weitzmann…", with no
-    superscript and, on some pages, with no rule the recogniser saw: the
-    trailing run of paragraphs that lead with a superscript is how a
-    ruleless foot block is found, and a plain number leads none. A plain
-    number opening a paragraph is too ordinary to take on its own, so the
-    page has to call each of them: the run's numbers climb one at a time
-    (a paragraph between them, a note going on, at most one), and each is
-    raised exactly once in the page above it, which a numbered list in the
-    prose never is."""
+    A plain number opening a paragraph is too ordinary to take alone: the
+    run's numbers must climb by one (at most one unnumbered paragraph
+    between) and each be raised exactly once in the page above."""
     paras = list(re.finditer(r"<p[^>]*>.*?</p>", body, re.S))
     if len(paras) < 2:
         return 0
@@ -1233,21 +933,10 @@ def _carried_over_tail(below: str, before: str, labelled: bool = False) -> int:
     """Where a page's own notes begin, past the end of a note the page
     before could not finish; 0 if the foot block does not open that way.
 
-    A long footnote runs over the page, and its last lines are the first
-    thing under the next page's rule, with no number in front of them. A
-    foot block has to open with a foot, so that page was not a foot block,
-    and none of its calls or notes were linked: twenty-seven pages of Kill
-    Boxes, every note on them, and the same in the other books of its
-    series.
-
-    The tail is one or two paragraphs with no number. What makes it a tail
-    and not prose under a divider is the page before: its last note stops
-    without ending its sentence ("…the Statue of Liberty be-"), or the
-    paragraph itself starts in the middle of one. Or the layout says so:
-    where it called nearly everything under the rule a footnote (`labelled`),
-    the paragraphs with no number in front of the first foot are a note
-    going on. Disturbing Times runs a note over the page from under a list
-    with no rule, so the page before has no rule to read it from.
+    The tail is one or two unnumbered paragraphs. It counts as a tail when
+    the page before's last note stops mid-sentence, the paragraph starts
+    mid-sentence, or the layout called nearly everything under the rule a
+    footnote (`labelled`).
     """
     paras = list(re.finditer(r"<p[^>]*>.*?</p>", below, re.S))
     k = next((j for j, m in enumerate(paras) if FOOT_SHAPE.match(m.group(0))),
@@ -1275,20 +964,12 @@ _SUP_FOOT = re.compile(r"<p[^>]*>\s*<sup>\s*(\d{1,3})\s*</sup>\s*\S")
 
 def _answered_feet(above: str, below: str) -> bool:
     """Whether what is under a rule is the page's feet because the page
-    answers them one for one, whatever else the notes hold.
+    answers them one for one, whatever else the notes hold (tables, lists,
+    a carried tail).
 
-    A note may carry a table, a list or paragraphs of its own (The Modern
-    Corporation and Private Property sets a worked example of a dividend in
-    one note and a table of companies in another), and the end of a note
-    from the page before may stand first, unnumbered, for most of the block.
-    Then the block is not feet nearly throughout, and none of the page's
-    notes linked. What a divider never has under it is this: paragraphs
-    opening with a raised number, climbing one at a time, each raised
-    exactly once above the rule, and every number raised above the rule
-    answered by one of them. No heading may stand under the rule. One
-    call and one note answer each other too easily, so it takes two: a
-    lone note followed by prose stays with the shape test (see
-    test_without_the_layouts_word_the_shape_still_decides)."""
+    Under the rule, no heading, and paragraphs opening with raised numbers
+    climbing by one that match exactly the numbers raised above it. At
+    least two: one call and one note answer each other too easily."""
     if re.search(r"<h[1-6][\s>]", below):
         return False
     feet = [int(m.group(1)) for m in _SUP_FOOT.finditer(below)]
@@ -1309,11 +990,8 @@ def _opens_with_a_foot(below: str) -> bool:
         and bool(FOOT_SHAPE.match(below[first.start():]))
 
 
-# A table's own notes: the table, then straight after it paragraphs that open
-# with superscripts numbered from one, answering superscripts in its cells.
-# The Modern Corporation and Private Property sets some forty tables that way,
-# and none of their notes linked: there is no rule above them, and the page's
-# feet, where a page has any, are somewhere else.
+# A table's own notes: straight after it, paragraphs opening with
+# superscripts numbered from one, answering superscripts in its cells.
 TABLE_NOTE = re.compile(r"\s*<p[^>]*>\s*<sup>\s*(\d{1,3})\s*</sup>\s*\S.*?</p>",
                         re.S)
 _TABLE = re.compile(r"<table\b[^>]*>.*?</table>", re.S)
@@ -1321,10 +999,8 @@ _CELL_CALL = re.compile(r"<sup>\s*(\d{1,3})\s*</sup>")
 TITLE_WORDS = 40        # a table's title line, not a paragraph of prose
 
 
-# A table's notes may be marked with symbols instead (Survivability Manual,
-# The Horn of Africa): the table, then paragraphs each opening with a
-# different one of *, **, †, ‡, each set after a word in the table's cells
-# and nowhere else on the page.
+# Or marked with symbols: paragraphs each opening with a different one of
+# *, **, †, ‡, each set after a word in the table and nowhere else on the page.
 TABLE_SYMBOL_NOTE = re.compile(r"\s*<p[^>]*>\s*(\*\*|\*|†|‡)(?![*†‡])\s*\S.*?</p>",
                                re.S)
 
@@ -1363,16 +1039,10 @@ def _link_symbol_notes(body: str, notes: list, lo: int, hi: int, pos: int,
 def _table_notes(body: str, pi: int) -> "tuple[str, int]":
     """Link each table's notes on page PI to the calls in that table.
 
-    The scope is the table, and it is settled by the page: the notes number
-    from one and climb by one, or are marked each with a different symbol
-    (the two kinds may be mixed: The Modern Corporation's appendixes open a
-    table's notes with an asterisk on its title and go on with numbers), and
-    each is called from the table itself or from the title line set directly
-    above it (a note on the whole table hangs there). A note cited from
-    several cells is linked from each — in a table that is ordinary, and
-    nothing else in so small a scope could claim the number. A number met
-    as a bare superscript anywhere else on the page is left alone: the
-    page's own feet, or another table's, may be using it."""
+    Notes climb by one from one or each carry a different symbol (the two
+    may mix), and are called from the table or its title line. A note cited
+    from several cells is linked from each. A number also raised elsewhere
+    on the page is left alone."""
     edits: list[tuple[int, int, str]] = []
     claimed: list[tuple[int, int]] = []      # call spans this pass took
     for t, tm in enumerate(_TABLE.finditer(body)):
@@ -1435,20 +1105,11 @@ def _table_notes(body: str, pi: int) -> "tuple[str, int]":
 def _table_notes_overleaf(bodies: list[str]) -> int:
     """Link a table's notes that the page turn carried to the next page.
 
-    A table set at the foot of a page may have no room under it for its
-    notes: The Modern Corporation and Private Property prints Table VII and
-    its note 1 at the foot of one page and notes 2 to 10 at the head of the
-    next, and runs Table II over two pages with all eight notes under the
-    second half. The same-page pass sees a table with no notes under it, or
-    notes under a table that calls none of them.
-
-    The scope is still the table. The table and any notes under it must end
-    its page; the next page must open with its notes, or with the table's
-    continuation (a title line and a table) and then its notes; the notes
-    climb by one from where the first page's left off. As on one page, a
-    note is linked where the table calls it and its number is raised
-    nowhere else on either page; at least two must be (or the only one).
-    Table VII never calls notes 6 and 9 as read, and they stay plain."""
+    The table and any notes under it must end its page; the next page opens
+    with the notes, or with the table's continuation and then the notes,
+    climbing on from the first page's. As on one page, a note is linked
+    where the table calls it and its number is raised nowhere else on
+    either page; at least two must be (or the only one)."""
     linked = 0
     for i in range(len(bodies) - 1):
         body, nxt = bodies[i], bodies[i + 1]
@@ -1474,9 +1135,7 @@ def _table_notes_overleaf(bodies: list[str]) -> int:
         cont = _TABLE.match(nxt, at)
         if cont:
             # Only the same table going on: its title says so, or repeats
-            # the first page's, or it has none and the same columns. Another
-            # table at the head of the page has its own notes, numbered from
-            # one as these are.
+            # the first page's, or it has none and the same columns.
             here = re.search(r"<p[^>]*>(?:(?!<p[\s>]).)*</p>\s*$",
                              body[max(0, tm.start() - 600):tm.start()], re.S)
             letters = lambda t: re.sub(r"[^a-z0-9]", "", _strip_tags(t).lower())
@@ -1551,12 +1210,9 @@ def _table_notes_overleaf(bodies: list[str]) -> int:
     return linked
 
 
-# A foot the reader set down somewhere other than the foot of its page: above
-# the rule, between two paragraphs, at the top. A paragraph that opens with a
-# raised number is a foot wherever it stands — running prose never does —
-# and on its own page, with that number raised once in the prose and once at
-# the head of such a paragraph, the pair is settled as surely as under a
-# rule. The Modern Corporation lost 41 calls to its reading order this way.
+# A foot out of place (above the rule, mid-page): a paragraph opening with a
+# raised number is a foot wherever it stands, and pairs when that number is
+# raised exactly once elsewhere on the page.
 _LEAD_FOOT = re.compile(r"<p([^>]*)>(\s*)<sup>\s*(\d{1,3})\s*</sup>(?=\s*\S)")
 _BARE_CALL = re.compile(r"<sup>\s*(\d{1,3})\s*</sup>")
 
@@ -1587,10 +1243,8 @@ def _scattered_feet(body: str, pi: int, before: "int | None" = None
             calls.setdefault(int(m.group(1)), []).append(m)
 
     def under_its_table(n, foot) -> bool:
-        """A table's call is the table's: it pairs only with a foot set
-        under that table, no other table between (a list of corporations
-        run over pages, each part with its notes under it), never with a
-        note standing above it or under another table."""
+        """A table's call pairs only with a foot set under that table, with
+        no other table between."""
         for a, z in in_table[n]:
             if z <= foot.start() and not any(z <= a2 < foot.start()
                                              for a2, _ in tables):
@@ -1619,34 +1273,18 @@ def link_footnotes(bodies: list[str], allow_numbered: bool = False,
     """
     Same-page footnotes, bound where the page itself settles the match.
 
-    The older convention: an asterisk after a word, answered at the foot of the
-    same page below a rule — which the recogniser preserves as a literal <hr/>.
-    Scope is the page, so the only question is arity: link a symbol when it
-    appears exactly once in the prose above the rule and exactly once below
-    it. Any other count on that page and its symbols stay plain.
+    The page is the scope, under a rule (the recogniser's <hr/>): a symbol
+    is linked when it appears exactly once above the rule and once below.
 
-    Numbered footnotes obey the same page scope and the same arity rule, and
-    need guards a symbol does not. Digits are everywhere in a book, so a
-    marker counts only as a bare <sup>, never as a number met in prose; a
-    rule is not always a footnote rule, so what follows one must be shaped
-    like feet before any number binds across it. And the pass runs at all
-    only when the CALLER, which can see the whole book, says the book's
-    numbered markers are not spoken for: a book with an endnotes section
-    resolves its numbers there, and a same-page pass grabbing them first
-    would bind marker 1 to whatever paragraph below a rule happens to open
-    "1." — The Invisible Government mixes symbol footnotes with numbered
-    endnotes on the same pages, and is exactly who this flag protects.
-    Every guard costs recall on a page laid out unusually, which is the side
-    to err on — an unlinked marker is the page as printed.
+    Numbered feet follow the same rule, with a marker only a bare <sup> and
+    the block under the rule shaped like feet. They are linked only when
+    `allow_numbered`: the caller, seeing the whole book, says no endnotes
+    section claims its numbers; otherwise a same-page pass would take
+    endnote calls for footnotes. An unlinked marker is the page as printed,
+    so err that way.
 
-    One shape the guards refused is not unusual at all: a note of two
-    paragraphs, or one that ends in a list. Its second paragraph has no
-    number, so the block was no longer "feet nearly throughout", and no
-    note on the page was linked. `foot_labelled` is the layout's own word,
-    page by page: the share of the words from the first block it called a
-    footnote to the end of the page that it called footnotes. Where that
-    is nearly all of them and the block opens with a foot, the paragraphs
-    with no number are the notes going on, and the block stands.
+    `foot_labelled` (see footnote_share) lets the layout's own word stand
+    for the shape where a note runs to unnumbered paragraphs.
     """
     stats = {"linked": 0, "numbered": 0, "skipped": 0, "ruleless": 0,
              "table": 0}
@@ -1669,19 +1307,14 @@ def link_footnotes(bodies: list[str], allow_numbered: bool = False,
             return _looks_like_foot_block(part[cut:] if cut else part)
         if rule in body:
             above, below = body.split(rule, 1)
-            # The end of a note carried over from the page before can come
-            # first, set above a rule of its own, and then the page's prose
-            # and its own feet under a second rule. The feet are under the
-            # last rule, so that is the one the page divides at when what
-            # follows the first is not feet.
+            # A carried note's end may sit above a rule of its own, with the
+            # page's feet under a second: divide at the last rule then.
             last = body.rfind(rule)
             if last != body.find(rule) and not feet_under(below) \
                     and feet_under(body[last + len(rule):]):
                 above, below = body[:last], body[last + len(rule):]
         else:
-            # No rule drawn. Only the numbered pass goes on without one, and
-            # only where the page's own shape says where the feet begin —
-            # symbols have no such trailing-run signature to stand on.
+            # No rule: only numbered feet, found by the page's shape.
             cut = (_foot_block_without_a_rule(body)
                    or _bare_feet_without_a_rule(body)) if allow_numbered else 0
             if not cut:
@@ -1714,8 +1347,8 @@ def link_footnotes(bodies: list[str], allow_numbered: bool = False,
                      + above[m.end():])
             stats["linked"] += 1
 
-        # numbered footnotes, once the symbols have taken their markers (a
-        # linked one is no longer a bare <sup> and cannot be claimed twice)
+        # numbered footnotes, after the symbols: a linked marker is no longer
+        # a bare <sup>, so it cannot be claimed twice
         tail = ""
         if allow_numbered and not _looks_like_foot_block(below):
             cut = _carried_over_tail(below, before, labelled_page)
@@ -1743,9 +1376,7 @@ def link_footnotes(bodies: list[str], allow_numbered: bool = False,
                             reverse=True):
                 f = foot_by_n[n][0]
                 # The entry keeps the dress it was printed in: a superscript
-                # stays one, and "1)" or a bare "1" gains no full stop. Every
-                # entry used to come out "1.", which put a stop the book never
-                # printed after each superscript foot it linked.
+                # stays one, and "1)" or a bare "1" gains no full stop.
                 mark = re.match(r"<(p|li)\b([^>]*)>\s*(<sup>)?\s*\d{1,3}([.)]?)",
                                 f.group(0))
                 num = f'<a href="#fnref-p{pi}-n{n}">{n}{mark.group(4)}</a>'
@@ -1779,34 +1410,19 @@ def link_footnotes(bodies: list[str], allow_numbered: bool = False,
 def _best_body_groups(bodies, notes_start, n_notes):
     """The body's chapters, read the way the notes section says there are.
 
-    Splitting eagerly finds chapters whose notes are one or two citations,
-    which a cautious rule folds into their neighbour — one book presented
-    four groups against seven and was refused outright, losing all
-    thirty-nine of its links. Splitting eagerly also cuts a chapter in two
-    where it merely cites its first note twice, and the marker stranded on
-    the near side of that cut is then linked to nothing.
-
-    Neither reading is right in general, so both are offered and the notes
-    section arbitrates: it knows how many chapters it has. The reading
-    whose group count is closest wins, and where they tie — as they do when
-    an eager split strands a marker into a group too small to stand — the
-    one that leaves fewest markers behind does, because a marker outside
-    every group is a marker that cannot link.
+    Eager and cautious splits each fail on some books, so several readings
+    are offered and the one whose group count is closest to the notes' wins;
+    on a tie, the one leaving fewest markers outside any group.
     """
     best = None
-    # The readings without a headless chapter come first and keep any tie,
-    # so a book whose groups already match its notes is read as before.
+    # The readings without a headless chapter come first and keep any tie.
     for headless in (False, True):
         for climbed in (1, 3):
             raw = find_body_marker_groups(bodies, notes_start, climbed,
                                           headless)
             for smallest in (1, 2):
-                # A chapter may cite a single note, and then its body group
-                # is one marker long. Discarding every such group by default
-                # stranded those markers; keeping them by default invents a
-                # chapter out of any stray numeral. It is another thing the
-                # notes section can settle, so it is offered as a reading
-                # too.
+                # Whether one-marker groups are chapters or stray numerals is
+                # left to the notes section too.
                 groups = [g for g in raw if len(g) >= smallest]
                 rank = (abs(len(groups) - n_notes),
                         -sum(len(g) for g in groups))
@@ -1818,27 +1434,10 @@ def _best_body_groups(bodies, notes_start, n_notes):
 def _fit_groups(body_groups, note_groups):
     """The one way these two lists of groups line up, or None.
 
-    The counts differ when one side sees a chapter boundary the other
-    cannot. A chapter whose notes are a single citation is the case that
-    surfaced it: the notes side has an explicit head to open the group,
-    while the body side has only the numbers, and it needs an ascending
-    run before a return to 1 counts as a new chapter — otherwise an
-    author re-citing note 2 would open one. So that chapter's lone marker
-    is absorbed by its neighbour and the body comes up one group short.
-
-    Trimming the tail, which is all this used to do, assumes the missing
-    group is at the END. Here it was at the FRONT — a preface with one
-    note — and trimming shifted all nine pairs, which the agreement test
-    then caught and refused: 810 markers left plain on a book whose notes
-    were fully parsed and sitting right there.
-
-    Every contiguous fit is offered to that same test instead. The one
-    the code already tried is offered FIRST and kept if it passes, so no
-    book that pairs today can stop pairing; the others are consulted only
-    after it fails, and one is taken only if it is the only one that
-    passes. Two candidates agreeing means the numbers cannot separate
-    them, and a confident link into the wrong chapter's citations is the
-    one outcome worse than no link at all.
+    The counts differ when one side misses a boundary (a one-note chapter
+    absorbed into its neighbour), at the front or the end. Every contiguous
+    fit is offered to the agreement test: the tail trim first, kept if it
+    passes; otherwise a fit is taken only if it alone passes.
     """
     k = min(len(body_groups), len(note_groups))
     body_longer = len(body_groups) > len(note_groups)
@@ -1848,12 +1447,8 @@ def _fit_groups(body_groups, note_groups):
         win = longer[off:off + k]
         if body_longer:
             return win, note_groups
-        # The notes side keeps a group this side lost, and the markers it
-        # lost sit at the front of the first group that remains — as a
-        # repeated 1, since the absorbed chapter's numbering started over
-        # there too. Pairing them anyway pointed a preface's only
-        # citation at the introduction's first source. They are left
-        # plain instead: those notes have no marker this code can name.
+        # The body lost a group: its markers lead the first remaining group
+        # as repeated 1s, and are left plain.
         bg = list(body_groups)
         if off and bg:
             bg[0] = bg[0][_leading_repeats(bg[0]):]
@@ -1867,17 +1462,8 @@ def _fit_groups(body_groups, note_groups):
 
 
 def _leading_repeats(group) -> int:
-    """Where a body group's own numbering starts, past any absorbed one.
-
-    A chapter whose notes are a single citation gives the body splitter
-    nothing to split on — it needs an ascending run before a return to 1
-    counts as a new chapter, or an author re-citing note 2 would open one
-    — so that marker is absorbed by the next chapter and shows up as a
-    repeated 1 at the front.
-
-    Only a LEADING run of 1s counts. A 1 further along is the author
-    citing note 1 again, and that marker does belong to this chapter.
-    """
+    """Where a body group's own numbering starts, past a leading run of 1s
+    absorbed from a one-note chapter. A later 1 is a re-citation."""
     k = 0
     while k + 1 < len(group) and group[k][1] == 1 and group[k + 1][1] == 1:
         k += 1
@@ -1888,19 +1474,9 @@ def _paired_groups_agree(body_groups, note_groups, min_judged: int = 4) -> bool:
     """
     Do these pairings look like the same chapters, or like a shifted list?
 
-    The highest marker in a chapter's prose and the highest note in its group
-    are the same citation, so where the pairing is right the two numbers meet.
-    Where it is shifted they do not, and no per-marker check can tell: every
-    chapter numbers from 1, so each marker finds SOME note and the run reports
-    a full set of links.
-
-    Judged loosely on each pair and strictly in aggregate — a single chapter
-    may legitimately disagree, where a note went unread or a marker was taken
-    as a footnote, but a shifted list disagrees nearly everywhere. And judged
-    only with enough pairs to tell those apart: across two groups, one honest
-    disagreement and a shift look identical, so the rule keeps quiet unless
-    the counts already failed to match, which is the case where the pairing
-    was a guess to begin with.
+    A chapter's highest marker and its group's highest note should meet; a
+    shift lets every marker find some note, so only this shows it. Loose per
+    pair, strict in aggregate, and silent under `min_judged` pairs.
     """
     agree = judged = 0
     for bg, ng in zip(body_groups, note_groups):
@@ -1916,20 +1492,10 @@ def _paired_groups_agree(body_groups, note_groups, min_judged: int = 4) -> bool:
     return agree >= 0.75 * judged
 
 
-# A raised figure standing directly on a title in italics, an abbreviation
-# in capitals or a Roman numeral is how an edition or a volume is written:
-# SEHRE², SIG³, IG II². In the body of a book whose notes are numbered it is
-# also exactly how a note call is written, so it is only taken for the
-# edition where it does not continue its chapter's calls: the calls climb,
-# and a 2 after call 14 has not climbed. Ste. Croix cites editions this way
-# ninety-odd times in a body of 1,275 calls; each would have opened the
-# second or third note of whatever section it stood in.
-#
-# One that happens to continue the calls (PL² met just after call 1) is
-# told another way: a title carries its edition wherever it is cited, so
-# a figure once shown to be a title's edition is that title's edition
-# everywhere in the book. Shown, not merely met twice: "in the EU¹" may
-# open two chapters, and both are calls.
+# A raised figure on an italic title, capitals or a Roman numeral may be an
+# edition or volume (SIG³, IG II²). It is taken as one only where it does not
+# continue its chapter's climbing calls, or where that title was shown to
+# carry that edition elsewhere in the book.
 _EDITION_MARK = re.compile(
     r"(?:<i>([^<]{1,40})</i>|(?<![A-Za-z])([A-Z]{2,}))?"
     r"(?:\s*(?<![A-Za-z])([IVXL]{1,6}))?$")
@@ -1979,23 +1545,16 @@ def link_notes(bodies: list[str], dropped: set[int],
     """
     Bind prose markers to their endnotes, both ways, where the binding is sure.
 
-    The rule everything here obeys: a marker is linked only when its chapter
-    scope is settled and exactly one note answers to its number there. An
-    unlinked superscript is the page as it always was; a wrong link sends the
-    reader to someone else's citation and looks authoritative doing it. When
-    the body's chapter groups and the notes' chapter groups cannot be aligned
-    one to one, whole chapters go unlinked and the count is reported, not
-    hidden.
+    A marker is linked only when its chapter scope is settled and exactly one
+    note answers its number there: a wrong link is worse than none. Groups
+    that cannot be aligned go unlinked and are reported.
     """
     stats = {"linked": 0, "unlinked": 0, "groups": 0, "misaligned": False}
     notes_start, note_groups = parse_notes_section(bodies)
     titled = False
     if notes_start >= 0 and not note_groups:
-        # Not one head the patterns know: Behind the Cold War on China heads
-        # every group of its notes with its chapter's title alone. Each such
-        # heading over an entry 1 is taken for a group here, on the strict
-        # terms below — as many groups as the body has, every pair agreeing —
-        # since a section of unreadable heads must otherwise be refused.
+        # No known group head: take any heading over an entry 1, on strict
+        # terms below (as many groups as the body, every pair agreeing).
         notes_start, note_groups = parse_notes_section(bodies, title_heads=True)
         titled = bool(note_groups)
     if notes_start < 0 or not note_groups:
@@ -2037,15 +1596,8 @@ def link_notes(bodies: list[str], dropped: set[int],
             return stats
         body_groups, note_groups = fit
 
-    # Pairing by position assumes any group missing from one side is missing
-    # from the END. When it is missing from the FRONT — a notes section whose
-    # introduction group went unrecognised — every pair is off by one and
-    # every marker still finds a note, because chapters all number from 1.
-    # Nothing downstream would notice: it reads as a full set of links. So
-    # the pairs are checked against each other first. A chapter's last marker
-    # and its last note are the same citation, so their numbers agree; paired
-    # across a shift they do not, and four markers sitting against
-    # twenty-five notes is the shape that gives it away.
+    # A group missing from the front shifts every pair, yet every marker
+    # still finds a note; check the pairs agree first.
     if not _paired_groups_agree(body_groups, note_groups,
                                 min_judged=2 if stats["misaligned"] else 4):
         stats["misaligned"] = True
@@ -2074,14 +1626,12 @@ def link_notes(bodies: list[str], dropped: set[int],
             m = BODY_MARKER.match(bodies[pi][pos:])
             ref_id = f"ref-g{g}-{n}"
             note_id = f"note-g{g}-{n}"
-            # A book may cite the same note twice in a chapter. Every marker
-            # links forward; only the first carries the id, because it is the
-            # one the note's backlink answers and ids must be unique.
+            # Every marker links forward; only the first carries the id the
+            # note's backlink answers (ids must be unique).
             first = n not in seen_backref
             if first:
-                # The entry must anchor the id BEFORE the marker may point at
-                # it — a marker linked to an entry that then fails to anchor
-                # is a broken href.
+                # The entry must anchor the id before the marker may point at
+                # it, or the href is broken.
                 anchored = _entry_anchor(bodies[tpi][tpos:], note_id,
                                          f"page_{pi:04d}.xhtml#{ref_id}", n)
                 if anchored is None:

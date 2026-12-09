@@ -1,56 +1,13 @@
 """The shelf, built again and held against the last time it was built.
 
-Every change to this pipeline is judged on the books it has already made:
-whether the ones it was written for changed as meant, and whether any other
-changed at all. Until 12 November 2026 that was done with scripts written
-for the occasion and kept beside each batch of rebuilds. This is those
-scripts as one command.
-
     codicology shelf build SHELF.json OUT [--against BASE]
     codicology shelf compare BASE NEW
     codicology shelf installed SHELF.json OUT
 
-A shelf is a file that names books: for each, the PDF it came from, the OCR
-cache it was read into, and the options it is built with. `build` builds
-every one from its cache with --cache-only, so a run is the caches and the
-code and nothing else. No page is read and no model is loaded, which is
-what lets several books build at once.
-
-What a run keeps of a book is its *print*: the markup of every page, and a
-digest of every other file in it. Three things are left out of a print
-because they belong to the occasion and not to the book: the date, the
-identifier, and the line that says which commit built it. Two more are
-written in a form that does not depend on how the book happens to be filed:
-a picture is named by its bytes, not by its number in the book, and a link
-by the page it lands on, not by the chapter file that page was bound into.
-One picture dropped on page 40 is then one page that differs, and not every
-page after it.
-
-`compare` holds the prints of two runs against each other and says, book by
-book, what differs and of what kind: words, markup alone, the binding,
-pictures, contents.
-
-One kind of book cannot be built that way. A page that reads empty is
-never cached (a failing recogniser reads empty too, and one cached run of
-those blanked a book for every build after it), so a book with such a page
-has no reading of it to build from, and --cache-only refuses the book. With
-`--read-missing` those books are built again when the rest are done, the
-ordinary way, one at a time: every cached page from the cache, and the one
-or two without a reading read as any build would read them. The run says
-which books those were and how many pages each had read, because such a
-page may read differently the next time, and a difference on it between
-two runs is then the reading's and not the code's. A page that reads empty
-every time is better named in the book's options with --read-as-empty: it
-is then taken as empty and the book builds from its cache like the rest.
-
-`installed` takes the same prints of the copies a shelf file says are
-installed, without building anything, so that a run can be held against
-the shelf as it stands: which books a rebuild would change, and how.
-
-Nothing a run reads is written. Each cache is borrowed into OUT first
-(cloned where the filing system can do that for nothing, copied where it
-cannot), because a build may refile an old cache under its pages' present
-names and always leaves its record beside the cache it used.
+`build` builds each book from its cache with --cache-only and keeps its
+*print*: every page's markup and a digest of every other file, free of the
+build's date and id, with pictures named by bytes and links by page, so one
+change stays one difference. Caches are borrowed into OUT first.
 """
 from __future__ import annotations
 
@@ -74,8 +31,7 @@ from . import binding
 JOBS = 4                # books built at once
 SHOW = 3                # changes shown for a book, of each kind
 
-# What a shelf may not say for itself: where things are is the harness's
-# to decide, and --cache-only is not a choice.
+# Options a shelf may not set: the harness decides where things are.
 _NOT_AN_OPTION = ("--epub", "--ocr-cache", "--pages-from", "--from-images",
                   "--apply-decisions", "--title", "--lang", "--progress-json",
                   "--review-sheet", "--patch", "--page-map")
@@ -98,8 +54,7 @@ class ShelfError(Exception):
 
 
 def _say(text: str = "") -> None:
-    # a run is watched from a file as often as from a terminal, and a
-    # line kept back until the buffer fills is a run that looks stopped
+    # flushed: a run is often watched from a file
     print(text, flush=True)
 
 
@@ -170,9 +125,8 @@ def _words(body: str) -> "list[str]":
 
 
 def _page_files(path: str) -> "tuple[str, bool]":
-    """A copy of the book with a file to a page, where it is bound into
-    chapters and comes apart; the book itself where it is already so, or
-    will not. The second value says a copy was made."""
+    """The book unbound to a file a page, as a copy where it was bound, else
+    the book itself. The second value says a copy was made."""
     with zipfile.ZipFile(path) as z:
         if not binding.is_bound(z.namelist()):
             return path, False
@@ -182,8 +136,7 @@ def _page_files(path: str) -> "tuple[str, bool]":
         binding.unbind_epub(path, out=tmp)
         return tmp, True
     except Exception:
-        # a print is still wanted of a book that will not come apart: its
-        # pages are read out of the chapters, links as they stand
+        # a book that will not come apart is printed from its chapters
         if os.path.exists(tmp):
             os.remove(tmp)
         return path, False
@@ -262,11 +215,8 @@ def print_of(path: str) -> dict:
 
 # ── a run ────────────────────────────────────────────────────────────────────
 
-# What the other readers said of a book's pages is kept beside its reading
-# cache, under the cache's stem. A run borrows the cache, and a build that
-# may read nothing (--cache-only) can take the second and third readers'
-# answers only from there: 1123's two tables went back to the first
-# reader's on a run that borrowed the cache and left these behind.
+# The second and third readers' caches sit beside the reading cache, and a
+# --cache-only build can take their answers only from there: borrow them too.
 READER_FILES = (".second.gz", ".second.txt", ".third.gz", ".third.txt")
 
 
@@ -287,8 +237,7 @@ def _borrow(src: str, dst: str) -> None:
             return
         os.remove(dst)
     if sys.platform == "darwin":
-        # APFS makes a clone that shares the original's blocks until one of
-        # the two is written: 1.7 GB of caches borrowed for nothing
+        # an APFS clone costs no space until written
         done = subprocess.run(["cp", "-c", "-p", src, dst],
                               capture_output=True)
         if done.returncode == 0 and os.path.exists(dst):
@@ -296,12 +245,8 @@ def _borrow(src: str, dst: str) -> None:
     shutil.copy2(src, dst)
 
 
-# What tesseract's orientation check said of each scanned page is kept
-# beside a book's reading cache (pipeline.TURNS_SUFFIX), so a page is
-# asked once. A run works on borrowed caches, and what a build learns
-# there would go with the run; it is kept beside the shelf file instead,
-# for every run to start from. The check costs a second or more a page,
-# and the shelf has some ten thousand scanned pages.
+# Tesseract's orientation answers (pipeline.TURNS_SUFFIX) are kept beside
+# the shelf file, not the borrowed cache, so every run starts from them.
 TURNS_SUFFIX = ".turns.json"
 
 
@@ -374,9 +319,8 @@ def build_one(book: dict, out: str, code: "str | None" = None,
               read: bool = False, run=subprocess.run,
               turns_dir: "str | None" = None) -> dict:
     """Build one book into `out` and keep its print. Returns its row.
-    With `prints_only` the book and the borrowed cache are not kept once
-    the print is taken: a base run of a hundred and fifty books is then
-    forty megabytes and not several thousand."""
+    With `prints_only` the book and borrowed cache are deleted once the
+    print is taken."""
     bid = book["id"]
     cache = os.path.join(out, "cache", os.path.basename(book["cache"]))
     epub = os.path.join(out, "books", bid + ".epub")
@@ -405,8 +349,7 @@ def build_one(book: dict, out: str, code: "str | None" = None,
         os.remove(epub)
     env = dict(os.environ, PYTHONUNBUFFERED="1")
     if pdf_workers:
-        # each build renders its pages in processes of its own; with
-        # several builds going, each is told how many it may start
+        # each build's page workers are capped when several run at once
         env.setdefault("CODICOLOGY_PDF_WORKERS", str(pdf_workers))
     if code:
         env["PYTHONPATH"] = os.pathsep.join(
@@ -475,9 +418,8 @@ def lacks_a_reading(row: dict) -> bool:
 
 
 def _wait_for_the_reader_to_go(tries: int = 60, pause: float = 2.0) -> None:
-    """A build that read pages stops its inference server as it exits, and
-    one that starts while that server is still going down attaches to it
-    and finds it gone. So the next waits until none is left."""
+    """Wait until the last build's inference server has gone: a build that
+    starts while it is going down attaches to it and finds it gone."""
     for _ in range(tries):
         try:
             ps = subprocess.run(["ps", "-axo", "args="], capture_output=True,
@@ -536,8 +478,7 @@ def build(shelf: str, out: str, jobs: int = JOBS, only=None,
             say(f"[{n}/{len(todo)}] {row['id']} {row['title'][:44]}: {how}")
     read = []
     if read_missing:
-        # one at a time: each starts the recogniser, and two of those at
-        # once are two servers on one port
+        # one at a time: two recognisers would share one port
         again = [b for b in todo if lacks_a_reading(rows[b["id"]])]
         for n, book in enumerate(again, 1):
             settle()
@@ -548,9 +489,7 @@ def build(shelf: str, out: str, jobs: int = JOBS, only=None,
             if row["rc"] == 0:
                 read.append(row["id"])
             sent = row.get("read live")
-            # a page is sent again when it comes back empty, so this is
-            # how often the reader was asked, not how many pages lacked
-            # a reading
+            # counts asks, not pages: an empty page is sent again
             how = (f"built in {row['seconds']} s, what the cache lacked "
                    f"read as an ordinary build reads it"
                    + ("" if sent is None
@@ -583,8 +522,8 @@ def build(shelf: str, out: str, jobs: int = JOBS, only=None,
 
 
 def installed(shelf: str, out: str, only=None, say=_say) -> dict:
-    """Prints of the copies the shelf file says are installed, kept the
-    way a run's are, so that a run can be compared with them."""
+    """Prints of the copies the shelf file says are installed, kept like a
+    run's, so a run can be compared with them."""
     books = chosen(load(shelf), only)
     os.makedirs(os.path.join(out, "prints"), exist_ok=True)
     taken, lacking = 0, []
@@ -647,15 +586,13 @@ def _lost(a: "list[str]", b: "list[str]") -> int:
 
 
 def compare_prints(a: dict, b: dict) -> dict:
-    """What differs between two prints of one book. Empty where nothing
-    does."""
+    """What differs between two prints of one book; empty if nothing."""
     out: dict = {}
     pa, pb = a["pages"], b["pages"]
     words, markup = [], []
     for k in sorted(set(pa) & set(pb), key=int):
-        # the same page, as the binding counts pages the same: white space
-        # between blocks says nothing, and a book left a file to a page
-        # has more of it than one bound and taken apart again
+        # white space between blocks is ignored: binding and unbinding
+        # changes it
         if pa[k] == pb[k] or binding._norm(pa[k]) == binding._norm(pb[k]):
             continue
         wa, wb = _words(pa[k]), _words(pb[k])
@@ -744,8 +681,7 @@ def compare(base: str, new: str, only=None) -> dict:
 
 
 def tell(result: dict, show: int = SHOW, say=_say) -> int:
-    """Print what `compare` found. Returns how many books are not the
-    same."""
+    """Print what `compare` found. Returns how many books differ."""
     books = result["books"]
     count = {}
     for entry in books.values():

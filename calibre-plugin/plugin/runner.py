@@ -1,28 +1,8 @@
 """
-Run codicology as a subprocess from inside Calibre, and translate what it
-says back into progress the job list understands.
-
-This module deliberately imports nothing from calibre. The plugin uses it,
-but so does spike/check_runner.py, which proves the hard part — that a
-foreign Python survives being spawned from Calibre's — without needing a
-GUI to click.
-
-Two things make this more than a Popen call.
-
-Environment. Calibre points several variables at its own app bundle, and a
-process that is not Calibre must not inherit them. Measured on Calibre 9.13
-(macOS), the offenders are SSL_CERT_DIR, OPENSSL_MODULES, OPENSSL_ENGINES
-and FONTCONFIG_*. The SSL ones matter most: leave them in place and every
-HTTPS fetch the child attempts — uv resolving packages, surya pulling model
-weights — looks for certificates inside Calibre.app and fails somewhere far
-from the cause. PYTHONHOME/PYTHONPATH are scrubbed too; that build does not
-set them, but a future one might, and the cost of scrubbing an unset
-variable is nothing.
-
-PATH. When Calibre is launched from Finder it inherits launchd's minimal
-PATH, not a shell's, so a binary the user can run in a terminal may be
-invisible here. Nothing is resolved by bare name that we have not put on
-PATH ourselves.
+Run codicology as a subprocess from inside Calibre, and turn its output into
+job progress. Imports nothing from calibre, so spike/check_runner.py can use
+it without a GUI. The child's environment is scrubbed of Calibre's bundle
+variables and given a usable PATH (see child_env).
 """
 import json
 import os
@@ -32,9 +12,8 @@ import sys
 import threading
 import time
 
-# Variables that point into Calibre's own bundle. A foreign process that
-# inherits these looks for libraries, certificates and fonts inside
-# Calibre.app and fails in ways that do not name their cause.
+# Variables that point into Calibre's bundle: inherited, the child looks for
+# certificates, libraries and fonts inside Calibre.app and fails obscurely.
 SCRUB = (
     "SSL_CERT_DIR", "SSL_CERT_FILE", "OPENSSL_ENGINES", "OPENSSL_MODULES",
     "FONTCONFIG_FILE", "FONTCONFIG_PATH",
@@ -44,21 +23,14 @@ SCRUB = (
     "MAGICK_HOME", "MAGICK_CONFIGURE_PATH", "GS_LIB",
 )
 
-# A PATH to fall back on when Calibre was launched from Finder and inherited
-# launchd's, which contains almost nothing.
+# A fallback for a Finder-launched Calibre's near-empty launchd PATH.
 _BASE_PATH = {
     "win32": r"C:\Windows\system32;C:\Windows",
 }.get(sys.platform, "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin")
 
-# Directories a desktop-launched app's PATH lacks but a terminal's carries.
-# A Finder-launched Calibre inherits launchd's PATH — /usr/bin:/bin and
-# friends, no Homebrew — so tesseract and llama-server can be installed on
-# the machine and still be invisible to the child. Appended, never
-# prepended: anything the user put on PATH wins, and the managed native/
-# directory (path_prepend) wins over everything. This bit in practice: the
-# GUI's first "Check environment" reported both binaries missing, while a
-# shell-launched calibre-debug, inheriting the shell's PATH, had hidden
-# the problem from every automated check.
+# Where Homebrew's tesseract and llama-server live, missing from launchd's
+# PATH. Appended, never prepended: anything the user put on PATH wins, and
+# path_prepend wins over everything.
 _EXTRA_BIN_DIRS = {
     "darwin": ("/opt/homebrew/bin", "/usr/local/bin"),
     "linux": ("/usr/local/bin",),
@@ -79,30 +51,22 @@ class Failed(Exception):
 
 
 def child_env(extra=None, path_prepend=()):
-    """
-    The environment a codicology subprocess should see.
-
-    Everything Calibre aimed at itself is removed, PATH is guaranteed to
-    hold something usable, and `path_prepend` puts our managed native
-    binaries (tesseract, llama-server) ahead of anything the user has —
-    codicology resolves tesseract by bare name, so PATH is the only lever.
-    """
+    """The environment a codicology subprocess should see: Calibre's own
+    variables removed, a usable PATH, and `path_prepend` ahead of it all
+    (codicology finds tesseract by bare name, so PATH is the only lever)."""
     env = {k: v for k, v in os.environ.items() if k not in SCRUB}
     env.pop("CALIBRE_WORKER", None)
 
     parts = [str(p) for p in path_prepend if p]
     existing = env.get("PATH") or _BASE_PATH
-    # An empty or near-empty PATH gets the baseline back.
     if len(existing.split(os.pathsep)) < 3:
         existing = os.pathsep.join([existing, _BASE_PATH]) if existing else _BASE_PATH
     entries = existing.split(os.pathsep)
-    # And a Finder-launched PATH gains the places binaries actually live.
     entries += [d for d in _EXTRA_BIN_DIRS
                 if d not in entries and os.path.isdir(d)]
     env["PATH"] = os.pathsep.join(parts + entries)
 
-    # Without this the child block-buffers behind a pipe and progress
-    # arrives in one lump when the run is already over.
+    # or the child block-buffers behind the pipe and progress comes at the end
     env["PYTHONUNBUFFERED"] = "1"
     if extra:
         env.update({k: str(v) for k, v in extra.items()})
@@ -117,16 +81,8 @@ def scrubbed(env=None):
 
 # ── the progress protocol ────────────────────────────────────────────────────
 #
-# codicology --progress-json writes one JSON object per line to stderr,
-# leaving stdout as the human-readable log. stderr also carries warnings and
-# tracebacks, so a line counts as progress only if it parses as a JSON
-# object carrying an "event" key; everything else is log text.
-#
-#   {"event": "phase",    "phase": "ocr", "message": "OCR backend: surya"}
-#   {"event": "progress", "phase": "ocr", "done": 40, "total": 312,
-#                         "note": "12 from cache"}
-#   {"event": "result",   "epub": "/path/out.epub"}
-#   {"event": "error",    "message": "..."}
+# --progress-json: one JSON object per line on stderr (see codicology's
+# progress.py). Any other stderr line is log text.
 
 def parse_progress(line):
     """A progress event, or None if this line is just log text."""
@@ -148,23 +104,9 @@ def _spawn_kwargs():
 
 
 def _terminate(proc, grace=15.0):
-    """
-    Kill the child and everything it spawned.
-
-    Surya starts workers, and 0.2x spawns a llama-server of its own, so
-    killing the process we hold leaves inference running. Signalling the
-    group is the only way to take the whole tree down.
-
-    Except for the llama-server, which is spawned into a session of its own
-    and is therefore not in the group at all. That one stops only because
-    the child, on its way out, tells it to — and the child gives it up to
-    ten seconds to go before forcing it. Five seconds here was less than
-    that, so a server slow to exit was signalled, then abandoned when this
-    killed the only process still waiting to escalate.
-
-    The grace costs nothing when things are healthy: the wait below returns
-    the moment the child exits, so it is a ceiling, not a delay.
-    """
+    """Kill the child and its process group. The llama-server is in its own
+    session and is stopped by the child on exit, which allows it ten
+    seconds: `grace` must exceed that. It is a ceiling, not a delay."""
     if proc.poll() is not None:
         return
     try:
@@ -191,23 +133,10 @@ def _terminate(proc, grace=15.0):
 
 def run_captured(argv, abort=None, timeout=None, env=None, cwd=None,
                  poll=0.5):
-    """
-    Run a short stage to completion and return (returncode, output).
-
-    Like subprocess.run with capture_output, except that it can be
-    stopped. subprocess.run cannot: a stage already under way when the
-    user pressed Stop went on to its own timeout — up to an hour for the
-    adjudicator — holding the plugin's one-book-at-a-time guard the whole
-    while, which the user experiences as a Calibre that must be restarted
-    before it will read anything again.
-
-    A stop is reported as a returncode of -1 and a line saying so, never
-    as an exception: the conversion has already succeeded by the time
-    these stages run, and a stage must degrade into its own report line
-    rather than into a failed job that throws away a finished EPUB.
-    TimeoutExpired still raises, because the caller already words that
-    case for itself.
-    """
+    """Run a short stage to completion and return (returncode, output).
+    Like subprocess.run with capture_output, but stoppable via `abort`. A
+    stop returns -1 and a line saying so, never an exception, so a finished
+    EPUB is not thrown away. TimeoutExpired still raises."""
     proc = subprocess.Popen(
         [str(a) for a in argv], stdout=subprocess.PIPE,
         stderr=subprocess.PIPE, env=env, cwd=cwd, text=True,
@@ -215,9 +144,8 @@ def run_captured(argv, abort=None, timeout=None, env=None, cwd=None,
     deadline = None if timeout is None else time.monotonic() + timeout
     while True:
         try:
-            # Retrying communicate() after a timeout is explicitly
-            # supported, and it is what keeps both pipes drained: a stage
-            # that fills one while we poll the other would deadlock.
+            # communicate() may be retried after a timeout; it keeps both
+            # pipes drained, so neither can fill and deadlock
             out, err = proc.communicate(timeout=poll)
             return proc.returncode, ((out or "") + (err or "")).strip()
         except subprocess.TimeoutExpired:

@@ -3,53 +3,28 @@
 This module never changes a book. It reads a built EPUB beside its source,
 reads the pages again with the witnesses, and emits the dispute record: every
 word the engines could not agree on, what each read, and which rung of the
-ladder settled it — or that none could, which is also an answer. At the
-measured rate (~0.6% of words before the ladder, ~0.2% after) a whole book's
-record fits on a screen, which is the point: it is a research artifact for a
-human, not an automation queue.
+ladder settled it, or that none could. The record is for a human, not an
+automation queue.
 
-The ladder, in the order the design settled it:
+The ladder:
 
-    fold        hyphenation and diacritics are POLICY, not disagreement —
-                the majority literally outvotes correct joins otherwise
+    fold        hyphenation and diacritics are policy, not disagreement
     lexicon     the book's own vocabulary: a word every engine agreed on
-                elsewhere, often enough, is a word of this book — which is
-                how coinages, Wade-Giles, chemical names and dialect get
-                adjudicated without an external dictionary voting for
-                standardisation
-    dictionary  a non-word loses TO A WORD; two non-words abstain. The
-                scholarly apparatus (ff., op. cit., ibid.) is lexical and
-                single letters other than a/I/O are not words — eagle
-                measured 92 of 105 verdicts against the shipped text to be
-                fluency standardizing the apparatus away
-    vision      Apple Vision rereads the page, language correction off —
-                an engine we operate and can calibrate, unlike the source's
-                embedded layer, which is a different unknown engine per book
-                and holds no vote (its witness role elsewhere is unchanged)
-    second      the second reader (second.py), where one is installed and
-                asked for: a generative reader of another family than the
-                first. It and Vision are two more readers of the same ink,
-                and what they settle they settle as a count of readers: one
-                of them with a view makes two against one, both agreeing
-                three against one, and the two of them on opposite sides is
-                two against two and stays open. It is also heard on what
-                the lexicon and the dictionary rule: a verdict of theirs
-                that it reads the other way is withdrawn and left open
+                elsewhere, often enough, is a word of this book
+    dictionary  a non-word loses to a word; two non-words abstain. The
+                scholarly apparatus (ff., op. cit.) counts as words
+    vision      Apple Vision rereads the page, language correction off. The
+                source's embedded text layer holds no vote
+    second      the second reader (second.py), where installed. It and Vision
+                count as readers: one with a view makes two against one, the
+                two on opposite sides stays open. A lexicon or dictionary
+                verdict it reads the other way is withdrawn and left open
     abstain     recorded, never guessed
 
-Each dispute row also records where the ink is: the witness token's bbox
-from the same TSV read that produced the reading, plus a crop box that
-follows a hyphen-joined word or a line-edge phrase across the wrap. The
-review sheet crops from these instead of relocating words at a render the
-engine may read differently — relocation was measured failing exactly on
-the unstable sites disputes live on.
-
-Calibration comes free from the born-digital shelf: books whose text was
-reconciled against the publisher's own layer are ground truth for scoring
-the engines we run. Downstream, the record feeds `codicology review` and,
-through the reviewer's exported decisions, `codicology apply` and
-`convert --apply-decisions`. The reporting stays here; the rewriting is a
-human act.
+Each dispute row also records the ink's box from the same TSV read that gave
+the reading, plus a crop box that follows a word or phrase across the wrap;
+the review sheet crops from these rather than relocating words at a render
+the engine may read differently.
 """
 import contextlib
 import html
@@ -68,8 +43,7 @@ import regex
 
 _TYPO = str.maketrans({"’": "'", "‘": "'", "“": '"', "”": '"',
                        "–": "-", "—": "-", "ﬁ": "fi", "ﬂ": "fl",
-                       # the rest of the printer's ligatures, as markup folds
-                       # them: "eﬀort" is "effort", not a dispute
+                       # the rest of the printer's ligatures
                        "ﬀ": "ff", "ﬃ": "ffi", "ﬄ": "ffl", "ﬅ": "st", "ﬆ": "st"})
 
 # A line-break hyphen joins two halves of a word. The first half may end on
@@ -85,10 +59,7 @@ def fold_text(text: str) -> str:
 
 def fold_word(w: str) -> str:
     """One word's comparison form: lowercase, hyphens out, diacritics off.
-
-    Diacritics fold for COMPARISON only — Surya's reëntry against Vision's
-    reentry is fidelity versus flatness, not a dispute, and the reading that
-    ships is still whatever the pipeline shipped."""
+    Diacritics fold for comparison only; what ships is unchanged."""
     w = w.translate(_TYPO).lower().replace("-", "").replace("'", "")
     return "".join(c for c in unicodedata.normalize("NFD", w)
                    if unicodedata.category(c) != "Mn")
@@ -96,20 +67,10 @@ def fold_word(w: str) -> str:
 
 # ── what a word is ───────────────────────────────────────────────────────────
 #
-# A letter, then letters, combining marks, apostrophes and hyphens. Any
-# letter: the pattern used to be written out by hand as far as Latin-1, so a
-# word was cut at the first macron, háček or Greek letter in it, and the
-# sheet disputed the fragment — "Kenky" for Kenkyū, "techn" for technē. A
-# reviewer who typed the whole word against a fragment was offering a
-# correction the applier had to refuse. 1,406 of the shelf's 38,528 pages
-# tokenise differently, in 69 books; the two most changed are a history of
-# the ancient Greek world and a book of chemistry.
-#
-# A dispute record and a decisions file are addressed in tokens: which
-# instance of a word, and the words either side of it. So each says which
+# A letter, then letters, combining marks, apostrophes and hyphens. A dispute
+# record and a decisions file are addressed in tokens, so each says which
 # generation of the pattern it was made under (`tokens`), and anything made
-# under the old one is read with the old one, exactly as it always was
-# (tokens_as). Nothing already reviewed has to be addressed again.
+# under the old Latin-1 pattern is read with it (tokens_as).
 TOKENS = 2
 _WORD_LATIN1 = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿŒœ][A-Za-zÀ-ÖØ-öø-ÿŒœ'’\-]*")
 _WORD_ANY = regex.compile(r"\p{L}[\p{L}\p{M}'’\-]*")
@@ -153,16 +114,10 @@ def tokens(text: str) -> list:
 
 # ── where a word stands on its page ──────────────────────────────────────────
 #
-# A dispute names one word of one page, and the page may print that word
-# many times. Its address is its place in the page's token stream — the
-# stream tokens() makes of epub_page_texts() — written down as the ordinal
+# A dispute's address is its place in the page's token stream: the ordinal
 # among the page's instances of the same token plus the neighbours either
-# side. The appliers find the site again through page_tokens(), which makes
-# the SAME stream from a page's xhtml and keeps, for every token, the span
-# of markup it was read from. One tokeniser on both sides is the point:
-# the ordinal once counted a page's disputes while the applier counted
-# every instance, and a correction to the second "be" on a page landed on
-# the first.
+# side. The appliers find the site through page_tokens(), which makes the
+# SAME stream from a page's xhtml: one tokeniser on both sides is the point.
 
 SITE_CONTEXT = 4        # neighbours recorded either side of a disputed word
 
@@ -184,15 +139,11 @@ def body_span(xhtml: str) -> tuple:
     return lo, (hi if hi >= 0 else len(xhtml))
 
 
-# Any "<...>" is markup here, on purpose. The adjudicator reads a book's
-# XHTML, where a bare "<" cannot stand (the file would not parse), and the
-# loose pattern keeps a rewritten word from ever making a tag: under
-# markup.TAG's stricter shape "<ﬁnal>" is text, and the same span rewritten
-# to "<Zq>" would be a tag (test_decision_sites caught it).
+# Any "<...>" is markup here, on purpose: a bare "<" cannot stand in XHTML,
+# and the loose pattern keeps a rewritten word from ever making a tag.
 _TAG = re.compile(r"<[^>]+>")
 # html.unescape's own notion of a character reference; text_view expands
-# them one at a time to keep each character's source, and the tests hold
-# the result to html.unescape's
+# them one at a time to keep each character's source
 _CHARREF = re.compile(r"&(#[0-9]+;?|#[xX][0-9a-fA-F]+;?"
                       r"|[^\t\n\f <&#;]{1,32};?)")
 
@@ -263,10 +214,9 @@ def page_words(body: str) -> tuple:
     word (token, start, end, at): the span of `body` it was read from and
     its offset in the folded text.
 
-    The span is None where the word cannot be rewritten in place — it
-    straddles markup (a hyphenation joined across two blocks), or shares
-    an entity with a neighbouring character. Such a word still counts; it
-    just cannot be edited."""
+    The span is None where the word cannot be rewritten in place (it
+    straddles markup, or shares an entity with a neighbour). Such a word
+    still counts."""
     text, starts, ends, markup = text_view(body)
     folded, idx = _fold_map(text)
     out = []
@@ -290,8 +240,7 @@ STRUCK = "\x00"
 def hard_view(body: str) -> str:
     """page_words' folded text, character for character, with the space
     of every inline tag struck out (STRUCK): what the page prints hard
-    against what. "[α]<sub>D</sub>" is one printed expression, and the
-    readers' view of it — every tag a space — says "[α] D"."""
+    against what. "[α]<sub>D</sub>" is one printed expression."""
     text, starts, ends, markup = text_view(body)
     folded, idx = _fold_map(text)
     return "".join(
@@ -307,12 +256,8 @@ def page_tokens(body: str) -> list:
 
 # ── the readers ──────────────────────────────────────────────────────────────
 
-# A reading that failed is None, never an empty page. tesseract's output
-# used to be returned whatever its exit status, so a run that died (a
-# missing language file, a picture it could not open) came back as a page
-# with no words on it: every word of ours "unwitnessed", no dispute raised,
-# and with tesseract not installed at all the book was reported as
-# "disputes: 0", exit 0, having been checked by nobody.
+# A reading that failed is None, never an empty page: an empty page would
+# leave every word unwitnessed and raise no dispute.
 def read_tesseract(png: str) -> "str | None":
     try:
         r = subprocess.run(["tesseract", png, "stdout", "--psm", "3"],
@@ -335,9 +280,7 @@ def _tesseract_present() -> bool:
     return shutil.which("tesseract") is not None
 
 
-# How many pages tesseract reads at once. It is a process of its own and
-# takes a second or two a page; one at a time, a 440-page book kept a
-# ten-core machine waiting for over eight minutes on one core.
+# How many pages tesseract reads at once (one process each).
 TESS_WORKERS = 8
 
 
@@ -348,15 +291,11 @@ def _union(a: tuple, b: tuple) -> tuple:
 
 
 def _tsv_tokens(tsv: str, width: int, height: int) -> tuple:
-    """tesseract's TSV as a token stream with two parallel normalized boxes
-    per token — recorded here, where the words are read, instead of
-    relocated afterward at a render the engine may read differently.
+    """tesseract's TSV as a token stream with two normalized boxes per token.
 
-    box is the token's own ink. cbox is the box a CROP should show: a
-    hyphen-joined token unions all its fragments so both lines land in the
-    crop, and a token at a line edge takes the neighboring line's tail or
-    head along — its real context flows across the wrap, and a one-line
-    strip ending at "crys-" asks the reviewer to guess."""
+    box is the token's own ink. cbox is the box a crop should show: a
+    hyphen-joined token unions its fragments, and a token at a line edge
+    takes the neighbouring line's tail or head along."""
     lines, cur_key, cur = [], None, []
     for f in (l.split("\t") for l in tsv.splitlines()[1:]):
         if len(f) == 12 and f[11].strip():
@@ -392,12 +331,9 @@ def _tsv_tokens(tsv: str, width: int, height: int) -> tuple:
             i += 1
         cbox = box
         if not joined:
-            # context flows across the wrap: a line-initial token carries
-            # the previous line's tail, a line-final one the next line's
-            # head, so the crop shows the phrase and not a cliff edge.
-            # Only a vertically NEAR neighbor qualifies — the next entry in
-            # TSV order can be a distant block (a footnote after a
-            # paragraph), and a crop spanning the page helps nobody.
+            # context flows across the wrap; only a vertically near
+            # neighbour qualifies, since the next entry in TSV order can be
+            # a distant block
             near = 3 * max(box[3], 1)
             if first and li > 0:
                 prev = lines[li - 1][-1][:4]
@@ -420,8 +356,8 @@ def _tsv_tokens(tsv: str, width: int, height: int) -> tuple:
 
 
 def read_vision(png: str) -> "str | None":
-    """Apple Vision, language correction OFF: the dictionary is exactly what
-    must not vote here — it mangles the proper nouns disputes live on."""
+    """Apple Vision, language correction OFF: a dictionary must not vote
+    here, it mangles the proper nouns disputes live on."""
     try:
         import Quartz
         import Vision
@@ -454,10 +390,8 @@ except OSError:
     _DICT = set()
 
 
-# The scholarly apparatus is lexical. Eagle measured why: 92 of its 105
-# verdicts against the shipped reading were the dictionary crowning 'f'
-# over 'ff' (242ff.) and 'of' over 'op' (op. cit.) — fluency standardizing
-# away the apparatus of a scholarly book. These tokens are words HERE.
+# The scholarly apparatus is lexical: without this the dictionary crowns
+# 'f' over 'ff' (242ff.) and 'of' over 'op' (op. cit.).
 APPARATUS = {
     "f", "ff", "op", "cit", "ibid", "cf", "pp", "seq", "vol", "vols",
     "ed", "eds", "ch", "chs", "et", "al", "fig", "figs", "fol", "fols",
@@ -467,20 +401,14 @@ APPARATUS = {
 
 
 def _acronym(w: str) -> bool:
-    """All-caps of two letters or more — the shape of an abbreviation, and
+    """All-caps of two letters or more: the shape of an abbreviation, and
     the one piece of evidence `fold_word` destroys."""
     return len(w) >= 2 and w.isalpha() and w.isupper()
 
 
 def _is_word(w: str) -> bool:
-    """Lexical, allowing inflection: the system word list is lemma-only —
-    "prisoner" is in it and "prisoners" is not — and without morphology the
-    dictionary rung would abstain on nearly every real dispute, since real
-    prose is mostly inflected.
-
-    The system list also contains all 26 single letters, which let a lone
-    'f' outvote the apparatus abbreviation 'ff'; only a, I, and O are words
-    of running English."""
+    """Lexical, allowing inflection: the system word list is lemma-only.
+    Of single letters only a, I and O count, or a lone 'f' outvotes 'ff'."""
     if w in APPARATUS:
         return True
     if len(w) == 1:
@@ -498,8 +426,7 @@ def _is_word(w: str) -> bool:
 
 def build_lexicon(agreed_pages: list, min_count: int = 3) -> Counter:
     """The book's own vocabulary: folded words from text every engine agreed
-    on, kept once they recur. Hapax coinages never enter — a single
-    occurrence protects nothing and a dispute on one is undecidable."""
+    on, kept once they recur. A hapax protects nothing."""
     lex = Counter()
     for words in agreed_pages:
         lex.update(fold_word(w) for w in words)
@@ -512,10 +439,8 @@ _ROMAN = re.compile(
 
 def _is_roman(orig: str) -> bool:
     """A numeral as the book prints one: two or more letters, one case
-    throughout (XXXII chapter heads, xxxii front-matter folios), valid
-    Roman syntax. Judged on the original, not the fold — case is part of
-    the signal — and strict syntax keeps real words out: CIVIL and MIDI
-    fail the grammar even though every letter is a Roman digit."""
+    throughout, valid Roman syntax. Judged on the original, not the fold;
+    strict syntax keeps out words like CIVIL and MIDI."""
     t = orig.strip(".,;:")
     if len(t) < 2 or not (t.isupper() or t.islower()):
         return False
@@ -524,27 +449,11 @@ def _is_roman(orig: str) -> bool:
 
 # ── what the witness cannot testify to ───────────────────────────────────────
 #
-# tesseract reads with an English model and Vision is little better: neither
-# has ō, ł or β in it. Shown one, each writes the nearest thing it does
-# have, so "chōra" comes back "chéra", "THβC" comes back "THBC", and a
-# Greek word comes back as whatever Latin letters it resembles ("μέρος",
-# "pépos"). That is not a second reading of the word. It is the witness
-# being unable to read it, which is how a diacritic it merely drops is
-# treated already (fold_word).
-#
-# With words cut at such letters none of this reached the ladder, because
-# the pieces never lined up one to one. With whole words it all does, and
-# the rungs rule on it: on a history of the ancient Greek world 777 new
-# disputes, 54 of them verdicts against the printed word; on a book of
-# chemistry 703, of which Vision crowned "THBC" over "THβC" and its kin 223
-# times. So where the two readings differ only at letters the witness has
-# no model of, there is no dispute, and a word it could not have read is
-# not counted against it when it is missing from its page. Adjudicated
-# again that way, both books have fewer disputes than the cut words gave
-# them, 1,392 against 1,464 and 1,085 against 1,350; fewer verdicts against
-# the printed word in the first, 92 against 130, and as many in the second;
-# and the first's runs of "words only we read", which were its Greek
-# quotations, fall from 36 to 4.
+# tesseract and Vision have no model of letters like ō, ł, β or Greek, and
+# write the nearest Latin letters instead ("chōra" as "chéra"). That is not a
+# second reading but the witness being unable to read, so where the readings
+# differ only at such letters there is no dispute, and such a word missing
+# from the witness's page is not counted against it.
 _WITNESS_LETTER = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿŒœ]")
 
 
@@ -577,14 +486,9 @@ def _differs_only_where_blind(ours: str, theirs: str) -> bool:
     return blind
 
 
-# The long s. An old book sets "Swainſon", "Guernſy", "Briſt."; the first
-# reader writes s, which is what the letter is, and a witness that has never
-# met it writes f. On Lloyd's register of 1764 Apple Vision did, and the
-# ladder took its "Swainfon", "Guernfy", "Amft" and "Brift" over the right
-# words: five verdicts, all wrong, out of ten such pairs on a shelf of 147
-# records. One pair alone may be a real misreading (fat for sat). A book
-# that has LONG_S_WANTED of them prints a long s, and in that book the
-# witness's f for our s is not a dispute.
+# The long s: an old book sets "Swainſon", the first reader writes s and a
+# witness writes f. One such pair may be a real misreading (fat for sat); in
+# a book with LONG_S_WANTED of them the witness's f for our s is no dispute.
 LONG_S_WANTED = 3
 
 
@@ -613,14 +517,9 @@ def readers_verdict(a: str, b: str, vision_words: "set | None",
     """What the readers beyond the first two make of a dispute the ladder
     left open, or None where neither has a view.
 
-    The first reader and tesseract are one against one. Each further reader
-    that has exactly one of the two words on the page is a vote for it.
-    Vision alone was the rung before there was a second reader, and is the
-    rung where there is none. With both, a verdict needs them not to
-    contradict each other: over the born-digital pages this was measured
-    on, Vision and the second reader took opposite sides five times, and
-    Vision was the one in the wrong in four. Two readers apiece is recorded
-    as that and not guessed."""
+    Each further reader that has exactly one of the two words on the page is
+    a vote for it. Vision and the second reader on opposite sides is recorded
+    as a split, not guessed: in such splits each has been the one wrong."""
     fa, fb = fold_word(a), fold_word(b)
     v, s = _view(vision_words, fa, fb), _view(second_words, fa, fb)
     if v and s and v != s:
@@ -633,16 +532,9 @@ def readers_verdict(a: str, b: str, vision_words: "set | None",
 
 
 # The lexicon and the dictionary rule on what a word is, not on what the
-# page says, and that is how they go wrong: "appertain" loses to "appear"
-# because the book says "appear" often, a price P with a subscript loses to
-# "PO" because P is not a word. A reader that has the page in front of it
-# can say so. Put to 136 disputes on 207 born-digital pages, between the
-# first reader as it read them and tesseract, with the publisher's text as
-# the answer: the second reader contradicted ten of these verdicts, nine of
-# them were wrong and the tenth could not be judged; the 58 it agreed with
-# held one wrong. So a verdict it contradicts is withdrawn. It is not
-# reversed: that would be the second reader's word alone against a rule
-# that is right nine times in ten, and an open row costs a look.
+# page says ("appertain" loses to "appear" because the book says "appear"
+# often). A verdict of theirs the second reader contradicts is withdrawn, not
+# reversed: the rule is usually right, and an open row costs only a look.
 OVERRULED = ("lexicon", "dictionary")
 
 
@@ -666,10 +558,8 @@ def heard_by_the_readers(verdict: dict, a: str, b: str,
 
 
 class SecondWords:
-    """The second reader's words on the pages it is asked about. A page is
-    read once, the first time a dispute on it is put to the readers, and
-    the reading is kept under the page image's own bytes so that a later
-    run over the same PDF does not read it again."""
+    """The second reader's words on the pages it is asked about, read once
+    and cached under the page image's own bytes."""
 
     def __init__(self, reader, cache=None):
         self.reader, self.cache = reader, cache
@@ -700,9 +590,8 @@ class SecondWords:
                 with Image.open(png) as im:
                     text = self.reader.read(im)
             except Exception as exc:
-                # It could not be asked. That is not "it has nothing to
-                # say": the page has no view this run and is not filed, so
-                # a later run asks again.
+                # Could not be asked: not "nothing to say". Not filed, so a
+                # later run asks again.
                 self.unanswered += 1
                 self.why_unanswered = str(exc) or type(exc).__name__
                 self._words[png] = None
@@ -741,46 +630,28 @@ def adjudicate_pair(a: str, b: str, lexicon: Counter,
                     attested_floor: int = 0) -> dict:
     """One dispute between two attested readings, through the ladder.
 
-    attested_floor > 0 arms the dictionary gate the calibration battery
-    demanded: a dictionary winner must also occur at least that often in the
-    book's own agreed text. The battery measured 1-in-10 dictionary verdicts
-    wrong, and the wrong ones were misreads that accidentally landed on an
-    English word — accidents are words of the language, not words of the
-    book."""
+    attested_floor > 0 gates the dictionary: its winner must also occur at
+    least that often in the book's own agreed text, since a misread that
+    lands on an English word is a word of the language, not of the book."""
     fa, fb = fold_word(a), fold_word(b)
     if fa == fb:
         return {"rung": "fold", "winner": a}
     if _differs_only_where_blind(a, b):
         return {"rung": "fold", "winner": a, "note": "beyond the witness"}
     if _is_roman(a) or _is_roman(b):
-        # a chapter numeral is apparatus: the book's common words and the
-        # dictionary both outnumber every numeral, and eagle's lexicon
-        # crowned 'a' over a contents-page XXXII on exactly that arithmetic.
-        # Only ink evidence or a human settles a dispute touching one.
+        # a numeral is apparatus that common words and the dictionary always
+        # outnumber; only ink evidence or a human settles it
         return {"rung": "abstain", "winner": None, "note": "roman numeral"}
     if _dash_parts(a) != _dash_parts(b):
         # One reader has joined across a dash what the other read as
-        # separate words, so these are not two readings of one word. "11a—or"
-        # is the token "a-or" to one and "or" to the other; the lexicon
-        # crowned "or", which the book uses on every page, and accepting it
-        # would have deleted the letter of note 11a. Of the 159 ladder
-        # verdicts accepted on the shelf, three are of this shape, and at
-        # least that one is wrong. No rung can rule on it, the ink rung
-        # included: a common word is always somewhere on the page.
+        # separate words ("a-or" against "or"): not two readings of one word,
+        # and no rung can rule on it.
         return {"rung": "abstain", "winner": None, "note": "compound",
                 "reviewer": True}
     la, lb = lexicon.get(fa, 0), lexicon.get(fb, 0)
-    # The lexicon counts FOLDED tokens, so its counts may not be about the
-    # candidate at all when the readers disagree on case shape: 'As If
-    # Already Free' p120 printed "artificial intelligence (AI)", and the
-    # book's twelve 'et al.' citations attested 'al' twelve times against
-    # 'ai''s zero — crowning 'Al' on the strength of a lowercase
-    # abbreviation that appears nowhere near the disputed site. Capital-I
-    # and lowercase-l are the same ink in most serif faces, so this
-    # disagreement is common and the folded count is never evidence about
-    # it. The rungs below are unharmed and stay in charge: on the banked
-    # v3 rows the dictionary settles this class 45:2, above its own
-    # average, and Vision reads the ink at 96.6%.
+    # The lexicon counts FOLDED tokens, so when the readers disagree on case
+    # shape (AI against Al) its counts may be about another word entirely
+    # ('al' of et al.). The rungs below stay in charge of that class.
     if _acronym(a) == _acronym(b):
         if la >= 3 and lb == 0:
             return {"rung": "lexicon", "winner": a, "count": la}
@@ -800,21 +671,10 @@ def adjudicate_pair(a: str, b: str, lexicon: Counter,
 
 def _stitch_page_turns(pages: dict, shipped_last: dict) -> int:
     """Join the witness's page-turn hyphen fragments the way the built book
-    joined its own — and only then.
+    joined its own, and only then.
 
-    The builder rejoins words split across page turns, so the shipped page
-    ends with the whole word while the witness, whose world ends at the
-    page edge, legitimately reads only the fragment. Left alone, every
-    such join becomes a false dispute — and the ladder crowns the
-    fragment, since 'in-' folds to a word the book attests everywhere.
-    The stitch mirrors the builder exactly: the fragment joins the next
-    page's first token only when the result folds to what the shipped
-    page actually ends with. Where the builder refused (self- control),
-    the condition fails symmetrically and both pages stay silent.
-
-    Empty witness pages are skipped, not stitched across blindly — the
-    builder joins across dropped blanks, and the fold-mirror condition is
-    the gate that keeps a long gap honest.
+    A fragment joins one of the next page's first tokens only when the result
+    folds to the shipped page's last word. Empty witness pages are skipped.
 
     pages: page index -> [tokens, boxes, cboxes], mutated in place."""
     order = [i for i in sorted(pages) if pages[i][0]]
@@ -825,10 +685,8 @@ def _stitch_page_turns(pages: dict, shipped_last: dict) -> int:
         if not (len(frag) >= 2 and frag.endswith("-")
                 and frag[-2].isalnum()):
             continue
-        # the witness reads furniture too: the next page opens with its
-        # running head before the continuation, so the completing token is
-        # sought among the first few. No coincidence can slip in — the
-        # join must fold to the shipped page's exact last word.
+        # the next page may open with its running head, so the completing
+        # token is sought among the first few
         for k, cand in enumerate(tb[:8]):
             joined = frag[:-1] + cand
             if fold_word(joined) == shipped_last.get(a):
@@ -841,51 +699,22 @@ def _stitch_page_turns(pages: dict, shipped_last: dict) -> int:
     return stitched
 
 
-# A replace block this long is a REGION the two readers disagree about, not
-# a list of independent word disputes. Measured: a book both engines take in
-# the same order never exceeds two (Chinese Communism, 21 blocks), while a
-# book where tesseract's page segmentation walks the blocks in a different
-# order produces runs of three to six — and those runs pair words that were
-# never looking at the same ink ("nothing" against "a", "to" against
-# "geere").
+# A replace block this long is a REGION the two readers disagree about (they
+# walked the blocks in different orders), not a list of word disputes.
 SEAM_RUN = 3
-# Inside such a region, a pair can still be a real disagreement about real
-# ink — a torn line garbles several words in a row. What separates the two
-# is whether the readings could be the same ink at all: two readings of one
-# word rhyme AND run to roughly the same length, because the letters are
-# still there to be miscounted. A seam pairs whatever happened to line up,
-# and pairs a whole word against a fragment of another one.
+# Inside such a region a pair is kept only if it could be one ink read twice:
+# readings that rhyme and run to roughly the same length.
 SEAM_KEEP_RATIO = 0.5
 SEAM_KEEP_LEN = 2
-# The other half of the same failure, in blocks too short for the run rule
-# to see. A seam can pair one word against another the page really does
-# contain — Citadel offered "well-cultured" against "although", "concluding"
-# against "its" — and the giveaway is that surya read that very word
-# somewhere else on this page. It was displaced, not misread. Only pairs
-# that could not be one word read twice are judged this way, so a genuine
-# truncation ("be" against "been") survives on a page that says "been"
-# elsewhere.
+# In shorter blocks, a pair that could not be one word read twice is a seam
+# when surya read that very word elsewhere on the page: displaced, not
+# misread.
 
 
-# The aligner keeps replacements only, so words surya read where tesseract
-# has no trace at all — insertions — vanish unexamined. That silence is the
-# strongest fabrication testimony there is: tesseract has no generator and
-# cannot invent, so a page carrying a SUBSTANTIAL mass of surya-only words
-# is either a hallucination or small print earning surya its keep. Measured
-# on a 169-page book: honest pages run ~1% surya-only (median 0.98%, p90
-# 5.9%); the tail — 17-81% — was entirely small-type REAL text (a patent
-# diagram's printed legend, plate captions, small-type citations). Note
-# the stream compared is the EPUB body, which the layout boundary has
-# already curated — artwork-interior text never enters it — so a run here
-# is either small print tesseract fumbled or invention, nothing else.
-# So the mass alone flags, and ink under the claimed words separates the
-# classes: real print carries letterform ink in its boxes, and the measured
-# 140-word invention sat over blank paper. Photo-textured regions defeat
-# the ink test (texture reads as ink); the tier is warn-only and a human
-# judges. (Three page-level thresholds sat here once, in the gap between
-# the densest honest page, 13%, and the start of the tail, 17%. Nothing
-# ever read them: every run of SURYA_RUN_MIN words is recorded, whatever
-# share of its page it is.)
+# Words surya read where tesseract has no trace: tesseract cannot invent, so
+# a run of them is either small print it fumbled or invention. Ink under the
+# claimed words separates the two (photo texture defeats the test, so the
+# tier is warn-only).
 SURYA_RUN_MIN = 3          # runs shorter than this fold into the stat
 SURYA_INKLESS = 0.005      # letterform ink below this = words over blank
 
@@ -894,11 +723,9 @@ def surya_only_runs(s_tok: list, t_tok: list,
                     skip_folds: "set | None" = None) -> tuple:
     """(fraction, count, runs) of surya words tesseract has no trace of.
 
-    A word counts when its folded form is at least three characters and
-    appears nowhere in tesseract's reading; `skip_folds` excludes words
-    already captured as disputes, which tesseract DID see, just
-    differently. Runs are contiguous counted words in reading order —
-    what a human judges is the sentence, not the word.
+    A word counts when its fold is at least three characters and appears
+    nowhere in tesseract's reading; `skip_folds` excludes words already
+    captured as disputes. Runs are contiguous counted words in reading order.
     """
     t_set = {fold_word(w) for w in t_tok}
     skip = skip_folds or set()
@@ -914,17 +741,11 @@ def surya_only_runs(s_tok: list, t_tok: list,
 
     for w in s_tok:
         f = fold_word(w)
-        # A word the witness could not have read says nothing by its
-        # absence from the witness's page, any more than a short one does:
-        # a Greek quotation is not three words nobody else saw.
+        # A word the witness could not have read says nothing by its absence.
         if len(f) < 3 or beyond_the_witness(w):
-            # Short words neither witness nor convict, but the run's TEXT
-            # must be the page's verbatim span — a recorded run with its
-            # "of"s and "a"s dropped is a sequence the page never printed,
-            # unfindable in the layer and undeletable from the body (the
-            # first version shipped exactly that). Interior shorts ride
-            # along; leading and trailing ones are trimmed, since nothing
-            # says they belong to the run rather than its neighbours.
+            # Short words neither witness nor convict, but the run's text must
+            # be the page's verbatim span, so interior shorts ride along;
+            # leading and trailing ones are trimmed.
             if cur:
                 shorts.append(w)
             continue
@@ -943,11 +764,8 @@ def surya_only_runs(s_tok: list, t_tok: list,
 
 
 def _run_starts(s_tok: list, runs: list) -> list:
-    """Where each of surya_only_runs' runs begins among the page's tokens.
-
-    A run is a verbatim span of the page, and the runs come in reading
-    order, so each is looked for after the one before it. None for a run
-    that is not found, which cannot then be addressed."""
+    """Where each of surya_only_runs' runs begins among the page's tokens,
+    each looked for after the one before; None for a run not found."""
     starts, at = [], 0
     for words, _n in runs:
         n = len(words)
@@ -961,23 +779,16 @@ def _run_starts(s_tok: list, runs: list) -> list:
 
 def _fold_stream_char(ch: str) -> str:
     """One layer character folded for matching: case and curly quotes
-    dropped, whitespace removed entirely — the layer breaks lines and
-    sometimes joins words where the book text has spaces, and character-
-    level matching is how neither can break the hunt."""
+    dropped, whitespace removed, since the layer breaks lines and sometimes
+    joins words where the book text has spaces."""
     ch = ch.translate(_TYPO).casefold()
     return "" if ch.isspace() else ch
 
 
 def _run_box(page, run: list) -> "list | None":
-    """Top-down fraction box for a run, located in the PDF's own text layer.
-
-    The layer is surya's geometry — the words were placed there from the
-    same reading. The hunt is character-level on folded text with all
-    whitespace removed, because the extracted layer carries its own line
-    breaks and occasionally joins adjacent words; a literal string search
-    missed most runs and sometimes matched the wrong ink. The matched
-    characters' own boxes are unioned; a miss degrades to no crop, never
-    a wrong one.
+    """Top-down fraction box for a run, located in the PDF's own text layer
+    (surya's geometry). Matched character by character on folded text; a
+    miss degrades to no crop, never a wrong one.
     """
     try:
         tp = page.get_textpage()
@@ -1019,17 +830,12 @@ def _run_box(page, run: list) -> "list | None":
 
 
 def _crop_read_tsv(png: str, box: list) -> "tuple | None":
-    """(tokens, page-fraction boxes) read from the crop at this box.
+    """(tokens, page-fraction boxes) read from the crop at this box, or None
+    when the crop cannot be attempted.
 
-    The layer records no word geometry — surya reports block boxes only,
-    and the PDF writer flows words synthetically inside them — so the box
-    is a claim, not a fact. Reading the crop directly (forced single
-    block, so layout analysis cannot discard it) turns the claim into a
-    second tesseract testimony: agreement greenlights the run, word-level
-    differences become ordinary disputes with REAL crop geometry, and an
-    empty read at the claimed spot is the sharpest phantom evidence there
-    is once ink says the paper is blank. Returns None when the crop
-    cannot be attempted at all.
+    The layer has block boxes only, so the box is a claim; reading the crop
+    as a single block (so layout analysis cannot discard it) makes it a
+    second tesseract testimony.
     """
     try:
         import cv2
@@ -1063,16 +869,10 @@ def _crop_read_tsv(png: str, box: list) -> "tuple | None":
         return None
 
 
-# The verdict bands, from the crop's own testimony. 0.8 says the second
-# reader saw the same text — greenlit. 0.3 says the second look FOUND THE
-# PLACE: enough of the run's words are visibly there, and what differs is
-# measured to be crop-edge fragments and degraded-print junk ("weer oe"
-# edon" beside real 'several old'), not clean word disputes — the run is
-# real text with a weak witness, greenlit with that note, and only
-# word-shaped equal-length differences ever reach the ladder. Below 0.3
-# the crop shows unrelated ink — a drifted box inside a large block —
-# and no verdict is honest. An empty read is silence for ink to
-# arbitrate.
+# The verdict bands, from the crop's own reading. RUN_CONFIRM: the same text.
+# RUN_LOCATED: the second look found the place, the differences being crop-
+# edge fragments and degraded print. Below that the crop shows unrelated ink.
+# An empty read is silence for ink to arbitrate.
 RUN_CONFIRM = 0.8
 RUN_LOCATED = 0.3
 
@@ -1095,12 +895,9 @@ def _run_verdict(run_words: list, crop_tokens: "list | None") -> str:
 
 
 def _word_anchor(page, run_words: list) -> "list | None":
-    """An approximate box from the run's most distinctive single word.
-
-    When the span scatters across blocks (handwriting read line by line,
-    inset documents) the whole run cannot be found in the layer stream,
-    but one long rare word usually can — enough to show the human the
-    neighbourhood, never enough to trust for ink."""
+    """An approximate box from the run's longest distinctive word, for runs
+    scattered across blocks: enough to show the neighbourhood, never enough
+    to trust for ink."""
     for w in sorted(set(run_words), key=len, reverse=True):
         if len(fold_word(w)) < 6:
             break
@@ -1132,12 +929,9 @@ def _ink_under(png: str, box: list) -> "float | None":
 
 
 def _page_text_density(t_tok: list, t_box: list) -> "float | None":
-    """chars per fraction-area of the page's own witnessed words — the
+    """Characters per fraction-area of the page's own witnessed words: the
     baseline a claimed run's density is compared against. Tiny print runs
-    legitimately 2-3x above body text (that is what tiny means), so the
-    ratio annotates suspicion rather than convicting: its blind-spot
-    coverage is text claimed inside photo regions, where the ink probe
-    reads texture as ink but N words genuinely cannot fit the gap."""
+    2-3x above it, so the ratio annotates suspicion rather than convicting."""
     chars = area = 0.0
     for w, b in zip(t_tok, t_box):
         if not b:
@@ -1153,9 +947,8 @@ def _page_text_density(t_tok: list, t_box: list) -> "float | None":
 def align_disputes(ours: list, theirs: list, stats: "Counter | None" = None
                    ) -> list:
     """Word-level disagreements between two readings of one page, by
-    sequence alignment on folded forms — replacements only. Insertions and
-    deletions are layout noise (furniture one side read and the other
-    stripped), not character disputes.
+    sequence alignment on folded forms: replacements only, since insertions
+    and deletions are layout noise.
 
     Each dispute is (our word, their word, their index, our index): the
     witness index finds the ink, ours is the word's address in the book."""
@@ -1188,15 +981,13 @@ def align_disputes(ours: list, theirs: list, stats: "Counter | None" = None
 # ── the verb ─────────────────────────────────────────────────────────────────
 
 def epub_page_texts(epub_path: str) -> dict:
-    # the book's pages, whether it was written a file to a page or with
-    # its pages bound into chapters: a page is a page either way, and every
-    # address in a dispute record is a word of a page
+    # a page is a page whether the book is a file per page or bound into
+    # chapters; every address in a dispute record is a word of a page
     from . import binding
     out = {}
     for i, b in binding.page_bodies(epub_path).items():
-        # entities unescape AFTER the tag strip, exactly as compare does:
-        # an escaped &amp;c. must reach the readers as the printed &c.,
-        # never tokenize as a phantom 'amp' (R3's second half)
+        # entities unescape after the tag strip, as compare does: &amp;c.
+        # must reach the readers as &c., never as a token 'amp'
         out[i] = html.unescape(re.sub(r"<[^>]+>", " ", b))
     return out
 
@@ -1209,11 +1000,9 @@ ALIGN_SHOP = 30         # pages shorter than this never shop the window
 def _page_similarity(epub_folds: set, tess_folds: set) -> float:
     """How much of the BOOK page the witness page explains.
 
-    Directional on purpose: a min-denominator version scored any short
-    page at 1.0 against any superset — a title page "matched" the
-    contents page that quotes it, every such match catapulted the walker
-    past real pages, and a whole book went unwitnessed behind a window
-    that only looks forward.
+    Directional on purpose: a symmetric score rates any short page 1.0
+    against a superset (a title page against the contents that quotes it),
+    and the forward-only walker then skips past real pages.
     """
     if not epub_folds or not tess_folds:
         return 0.0
@@ -1236,8 +1025,6 @@ def main(epub: str, pdf: str, report: "str | None" = None,
               "record is written (macOS: brew install tesseract; Debian: "
               "apt install tesseract-ocr)")
         return 2
-    # The page images live here until the last rung has looked at them, and
-    # no longer: this directory used to be left behind by every run.
     tmp = tempfile.mkdtemp(prefix="adjudicate_")
     pool = ThreadPoolExecutor(
         max_workers=max(1, min(TESS_WORKERS, os.cpu_count() or 1)))
@@ -1267,12 +1054,10 @@ def _adjudicate(epub: str, pdf: str, report: "str | None", scale: float,
     witness = {}
     pdf_of = {}
 
-    # The book's pages and the source PDF's need not align one to one:
-    # most shelf EPUBs dropped blanks and duplicate shots the source still
-    # carries, so page i of the book sits at page j >= i of the PDF, the
-    # gap growing with each drop. The walk is monotone with a bounded
-    # lookahead; a book page nothing in the window resembles goes
-    # unwitnessed and is counted, never guessed at.
+    # The book's pages and the PDF's need not align one to one (dropped
+    # blanks and duplicates), so page i of the book sits at page j >= i of
+    # the PDF. The walk is monotone with a bounded lookahead; a book page
+    # nothing in the window resembles goes unwitnessed and is counted.
     tess_cache: dict = {}       # PDF page -> the reading, as it comes in
     unread: set = set()         # PDF pages tesseract could not read
     ahead = 2 * getattr(pool, "_max_workers", 1)
@@ -1292,9 +1077,8 @@ def _adjudicate(epub: str, pdf: str, report: "str | None", scale: float,
             tess_cache[j] = pool.submit(read_page, png, img.width, img.height)
 
     def tess_page(j):
-        # The walk asks for one page at a time, and nearly always for the
-        # next one, so the pages after it are started while it is waited
-        # for. A --limit run stops asking where it will stop looking.
+        # The next pages are started while this one is waited for. A --limit
+        # run stops asking where it will stop looking.
         reach = ahead if not limit else max(1, min(ahead, limit - n_done + 1))
         for k in range(j, min(len(doc), j + reach)):
             ask(k)
@@ -1305,10 +1089,8 @@ def _adjudicate(epub: str, pdf: str, report: "str | None", scale: float,
 
     drifted = unmatched = 0
     # Only a book whose page count disagrees with its PDF needs the walk:
-    # our own generated PDFs are aligned by construction, and running the
-    # matcher over them once desynchronised on the first sparse plate and
-    # shredded a clean book into 878 phantom runs. Aligned books pair by
-    # position, the walker exists for the shelf's original-scan PDFs.
+    # aligned books pair by position, and the matcher can desynchronise on
+    # a sparse page and shred a clean book.
     drift_mode = len(pages) != len(doc)
     j = 0
     for i in sorted(pages):
@@ -1327,9 +1109,8 @@ def _adjudicate(epub: str, pdf: str, report: "str | None", scale: float,
         epub_folds = {fold_word(w) for w in surya_tokens[i]
                       if len(fold_word(w)) >= 3}
         if len(epub_folds) < 8:
-            # A plate or near-blank page has no vocabulary to match on;
-            # position is the only evidence, and the monotone prior says
-            # the next PDF page is it.
+            # A plate or near-blank page has nothing to match on: take the
+            # next PDF page.
             data = tess_page(j)
             if data is not None:
                 witness[i] = data
@@ -1346,13 +1127,9 @@ def _adjudicate(epub: str, pdf: str, report: "str | None", scale: float,
         here = sim_at(j)
         best, best_sim = j, here
         if here < 0.5 and len(epub_folds) >= ALIGN_SHOP:
-            # Shop the window only when the expected page is doubtful AND
-            # the page has vocabulary enough to identify itself — short
-            # pages ride the monotone prior, because their few words
-            # recur everywhere. A jump needs strong evidence BOTH ways:
-            # the candidate must explain the book page and the book page
-            # must explain the candidate, or a contents page swallows
-            # every title near it.
+            # Shop the window only when the expected page is doubtful and the
+            # page has words enough to identify itself. A jump needs evidence
+            # both ways, or a contents page swallows every title near it.
             for cand in range(j + 1, min(len(doc), j + 1 + ALIGN_DRIFT)):
                 sim = sim_at(cand)
                 if sim >= max(0.5, best_sim + 0.2):
@@ -1409,21 +1186,17 @@ def _adjudicate(epub: str, pdf: str, report: "str | None", scale: float,
                 approx = False
                 ink = density = None
                 if verdict == "silent":
-                    # Nothing readable where the layer puts these words.
-                    # Ink arbitrates: blank paper is the phantom
-                    # signature; inked-but-unreadable is rotated or
-                    # display type and stays advisory without geometry.
+                    # Nothing readable where the layer puts these words:
+                    # blank paper is the phantom signature.
                     ink = _ink_under(png, box)
                     if ink is not None and ink >= SURYA_INKLESS:
-                        # The box stays for the reader's eyes — the ink IS
-                        # the run's ink, merely unreadable — but the ink
-                        # number itself is withheld from the verdict.
+                        # inked but unreadable (rotated or display type):
+                        # the box stays for the reader, the ink figure goes
                         verdict, ink = "advisory", None
                         why = "inked-unreadable"
                 elif verdict == "located":
-                    # Only clean, word-shaped, equal-length differences are
-                    # ladder material; the crop's edge fragments and noise
-                    # stay with the crop.
+                    # Only clean, word-shaped, equal-length differences go
+                    # to the ladder; edge fragments and noise stay.
                     import difflib as _dl
                     ct, cb = crop
                     fo = [fold_word(w) for w in run_words]
@@ -1454,9 +1227,7 @@ def _adjudicate(epub: str, pdf: str, report: "str | None", scale: float,
                                        for w in run_words) / a) / base
                 page_rows.append({
                     "page": i, "pdf_page": pdf_of[i], "n": n_only,
-                    # whole: this is what a "delete run" decision is
-                    # matched against, and cut at 2,000 characters a long
-                    # run could be marked for deletion and never deleted
+                    # whole: a "delete run" decision is matched against it
                     "text": " ".join(run_words), "verdict": verdict,
                     "why": why, "approx": approx, "box": box, "ink": ink,
                     "density": density})
@@ -1466,16 +1237,13 @@ def _adjudicate(epub: str, pdf: str, report: "str | None", scale: float,
                                "words": only, "runs": page_rows})
         per_page[i] = {"pairs": pairs, "png": png, "boxes": t_box,
                        "cboxes": t_cbox}
-        # After the page's entry is made, not before: these were set on it
-        # and then the entry was replaced, so no word a second look
-        # disagreed about ever reached the ladder.
+        # Set after the page's entry is made, or it would be replaced.
         if page_rows and crop_pairs:
             per_page[i]["crop_pairs"] = crop_pairs
 
     lexicon = build_lexicon(agreed)
     rungs = Counter()
     n_overruled = 0
-    # A book that prints a long s shows it more than once.
     n_long_s = 0
     prints_long_s = sum(long_s(a, b) for info in per_page.values()
                         for a, b, _, _ in info["pairs"]) >= LONG_S_WANTED
@@ -1531,8 +1299,6 @@ def _adjudicate(epub: str, pdf: str, report: "str | None", scale: float,
                 row["overruled"] = verdict["overruled"]
             if j < len(cboxes) and cboxes[j] != row["box"]:
                 row["cbox"] = cboxes[j]
-            # which of the page's instances of this word is in dispute:
-            # the review sheet carries it through to the decisions file
             row.update(site_address(surya_tokens[i], at))
             disputes.append(row)
 
@@ -1615,20 +1381,12 @@ def calibrate(pdf: str, epub: "str | None" = None,
               limit: "int | None" = None, scale: float = 200 / 72,
               degrade: bool = False,
               second: "SecondWords | None" = None) -> dict:
-    """Score the engines — and the ladder itself — against a born-digital
-    book's own text.
+    """Score the engines, and each rung of the ladder, against a born-digital
+    book's own text: real disputes put through the ladder where the truth is
+    known, each rung's verdicts counted right, wrong, or settleable abstains.
 
-    Engine recall/precision is the shallow layer. The number that decides
-    whether the adjudicator may leave the house is RUNG ACCURACY: put real
-    disputes (the shipped EPUB text against a witness reading) through the
-    ladder where the truth is known, and count each rung's verdicts right,
-    wrong, and the abstains truth could have settled. A rung that rules
-    confidently wrong is a design fault, not a statistic.
-
-    --degrade re-renders each page through synthetic damage (blur, noise,
-    downscale) before reading it, because the adjudicator's real workload is
-    degraded type and clean-render calibration cannot speak to it. The truth
-    stays known — that is the entire point of synthesising the damage.
+    --degrade re-renders each page through synthetic damage (blur, downscale)
+    first, since the real workload is degraded type.
     """
     tmp = tempfile.mkdtemp(prefix="calibrate_")
     try:
@@ -1671,8 +1429,7 @@ def _calibrate(pdf: str, epub: "str | None", limit: "int | None",
         vis_sets = {}
         sec_sets = second.words(png) if second is not None else None
         if sec_sets is not None:
-            # scored as a vocabulary, which is all a rung asks of it: its
-            # reading is a set of words here, not a count of them
+            # scored as a vocabulary, which is all a rung asks of it
             c = engines.setdefault("second", Counter())
             c["truth"] += len(truth_f)
             c["got"] += len(sec_sets)
@@ -1759,11 +1516,7 @@ def _calibrate(pdf: str, epub: "str | None", limit: "int | None",
         print(f"  {name:<10} recall {c['hit']/max(1,c['truth']):.4f}  "
               f"precision {c['hit']/max(1,c['got']):.4f}")
     if cal_stats["seam"]:
-        # the battery's blind spot, closed: seam-discarded pairs were
-        # silently missing from the truth-scored rows, so a book whose
-        # reading order confuses the gate looked better-scored than it
-        # was (I5). The exclusion is still right — seam pairs are not
-        # disputes — but it must be visible in the record it shapes.
+        # seam pairs are rightly excluded, but the exclusion must show
         print(f"  seam-discarded: {cal_stats['seam']} pair(s) excluded "
               f"from scoring (readers walked the page in different orders)")
     if dispute_rows:

@@ -1,57 +1,20 @@
 """codicology review — the dispute record, rendered for a human's eyes.
 
 The adjudicator reports and never rewrites; this sheet is where rewriting
-becomes a human act. Each dispute row shows the ink itself (a crop located
-through tesseract's word geometry), what shipped, what the ladder proposed,
-and a free-text field where the person who can actually read the page
-overrules everyone. Engines that re-read ink are recorded, never crowned;
-the human's reading — even one no engine produced — is crowned on sight.
-
-Rows are ranked by how likely the shipped word is to be wrong:
-
-  1. the ladder's catches — verdicts against the shipped reading whose
-     surya/tesseract pair occurs once in the book. Repeats are convention,
-     singletons are damage.
-  2. abstains where the shipped word is not a word — nobody was confident,
-     but the shipped text is probably broken.
-  3. open abstains — two plausible readings; only a human settles these.
-  4. systematic repeats, collapsed — the same pair dozens of times is the
-     scholarly apparatus (ff., op. cit.) or a font quirk, not damage; one
-     representative stands for the group.
-  5. confirmed rows, collapsed — the ladder agreed with what shipped. Still
-     editable: confirmation is a prior, the reader's eye is the authority.
+becomes a human act. Each row shows the ink, what shipped, what the ladder
+proposed, and a field where the reader overrules everyone. Rows are ranked
+by how likely the shipped word is to be wrong: the ladder's catches, abstains
+on a non-word, open abstains, then systematic repeats and confirmed rows,
+collapsed.
 
 The exported decisions file records {page, occurrence, old, new, source,
-rung, before, after} per correction — source "human" for typed readings,
-"ladder" for accepted verdicts. A correction is addressed to one word of
-its page: `occurrence` is the word's ordinal among ALL the page's
-instances of the same token, and `before`/`after` are the words either
-side. The apply step finds the site by those neighbours and falls back on
-the ordinal only to choose between places that read alike.
+rung, before, after} per correction: `occurrence` is the ordinal among ALL
+the page's instances of the token, `before`/`after` its neighbours, which
+the apply step places it by.
 
-Sheets made before 2026-11-10 numbered `occurrence` among a page's
-DISPUTES and recorded no neighbours, while the apply step counted every
-instance: where an undisputed instance stood ahead of the disputed one,
-the correction landed on the wrong word. A row without neighbours is
-therefore applied only where the two counts must agree — every instance
-of the word on the page accounted for by the file — and reported stale
-otherwise.
-
-Review happens in rounds: a book is reviewed, rebuilt with the corrections,
-adjudicated again, and reviewed again against the corrected text. Each
-round's file is addressed to the text the round before it left, so the
-rounds are kept apart and applied in order. Beside `book.decisions.json`,
-the round in hand, sit `book.decisions.r1.json`, `book.decisions.r2.json`
-and so on, the earlier ones, oldest first (decision_rounds). A file from
-the same sheet exported again takes the place of the round in hand; a
-file from another sheet becomes a new round (file_decisions). The file
-carries `sheet`, the fingerprint of the record its sheet was made from,
-and that is how the two are told apart.
-
-`retired` holds rows that must not be applied: a correction accepted in
-error, with the sheet that could un-stage it gone. A retired row is never
-applied, is carried from round to round, and is dropped from any later
-file that offers it again.
+Review happens in rounds: `book.decisions.json` is the round in hand,
+`book.decisions.r1.json` and on the earlier ones, oldest first. `retired`
+holds rows that must never be applied.
 """
 import base64
 import collections
@@ -70,15 +33,10 @@ from .adjudicate import (_TYPO, STRUCK, WORD, _is_word, body_span,
                          epub_page_texts, fold_text, fold_word, hard_view,
                          page_words, tokens)
 
-# battery v2, 2,591 truth-scored disputes — shown on the rung chips so the
-# reviewer knows how much each verdict is worth
-# battery v3, 2026-08-22: 2,545 truth-scored disputes over six born-digital
-# books, clean + degraded renders, post apparatus/roman guards + seam gates
+# Shown on the rung chips so the reviewer knows what each verdict is worth.
 RUNG_ACCURACY = {"lexicon": "97.8%", "vision": "94.8%", "dictionary": "92.3%"}
 # "readers" is Vision and the second reader agreeing, "second" the second
-# reader alone with a view. Neither has a figure yet: they were right on
-# all 31 disputes they settled between them, which is too few to print as
-# a percentage beside ones measured on thousands.
+# reader alone. Neither has a measured figure yet.
 RUNG_ORDER = {"lexicon": 0, "readers": 0, "vision": 1, "second": 1,
               "dictionary": 2}
 
@@ -101,19 +59,15 @@ def pair_counts(disputes) -> collections.Counter:
 def assign_occurrences(disputes) -> list:
     """Each dispute's ordinal, as its row will export it.
 
-    The adjudicator addresses every dispute itself (adjudicate.site_address:
-    the ordinal among ALL the page's instances of the token, with its
-    neighbours), and that address is passed through untouched. A report
-    written before it did so has only this to go on: the ordinal among
-    the page's DISPUTES sharing a shipped token. That is not the page
-    ordinal whenever an undisputed instance stands earlier on the page,
-    which is why such rows carry no neighbours and the appliers treat
-    them as unaddressed."""
+    The adjudicator's own address (adjudicate.site_address) is passed through.
+    An older report has only the ordinal among the page's DISPUTES sharing a
+    shipped token, which is why such rows carry no neighbours and the
+    appliers treat them as unaddressed."""
     seen = collections.Counter()
     out = []
     for d in disputes:
-        # keyed by the LITERAL shipped token — a folded key merged 'The'
-        # and 'the' into one stream and mis-addressed both (I1)
+        # keyed by the LITERAL shipped token: a folded key merges 'The' and
+        # 'the' and mis-addresses both
         key = (d["page"], d.get("shipped") or d["surya"])
         own = d.get("occurrence")
         out.append(own if isinstance(own, int) and "before" in d
@@ -126,10 +80,8 @@ def tier_of(d, counts) -> str:
     shipped = d.get("shipped") or d["surya"]
     winner = d.get("winner")
     if winner is None:
-        # identical abstains repeated across a book are convention too —
-        # the apparatus guard turns ff/f into abstains by the dozen, and
-        # they must not flood the tier reserved for genuine coin-flips.
-        # Damage does not repeat identically; convention does.
+        # identical abstains repeated across a book are convention, not
+        # damage, and must not flood the tier for genuine coin-flips
         if counts[(d["surya"], d["tesseract"])] >= 4:
             return "systematic"
         folded = fold_word(shipped)
@@ -155,11 +107,9 @@ def build_tiers(disputes) -> dict:
 
 
 def _fingerprint(report) -> str:
-    """Keys the browser-side staging state. It must change whenever the
-    ROWS change: a count-and-paths key once let round one's staged choices
-    reattach themselves by row index to a regenerated round-two sheet of
-    the same book. Reopening the same sheet still resumes — the content
-    is identical, so the key is."""
+    """Keys the browser-side staging state. It must change whenever the ROWS
+    change, or one round's staged choices reattach by row index to the next
+    round's sheet of the same book."""
     rows = [(d.get("page"), d.get("surya"), d.get("tesseract"))
             for d in report.get("disputes", [])]
     runs = [(p.get("page"), r.get("text"))
@@ -170,11 +120,8 @@ def _fingerprint(report) -> str:
 
 
 def _outline_token(crop, rect):
-    """Mark the disputed token's own ink inside its crop. The crop carries
-    context — a neighboring line's tail, leader dots, the wrap — and eagle
-    proved a reviewer can read the context as the subject: a contents
-    entry's XXXII was overridden with the previous line's ALTGELD because
-    the leader dots dominated the strip. The box says: judge THIS ink."""
+    """Mark the disputed token's own ink inside its crop, so the reviewer
+    does not judge the context (a neighbouring line, leader dots) instead."""
     from PIL import ImageDraw
     d = ImageDraw.Draw(crop)
     x0, y0, x1, y1 = rect
@@ -185,14 +132,9 @@ def _outline_token(crop, rect):
 
 
 def crop_data_uris(report, dpi=200, ctx_px=240, base_dir=None) -> dict:
-    """Crop each dispute's ink from the geometry recorded at adjudication
-    time — exact by construction. Rows without recorded geometry render
-    text-only: the old relocate-by-fresh-OCR fallback conflated two
-    counting bases and re-parsed TSV without the hyphen join (I6/R4,
-    2026-08-18 ledger), so an honest "no crop" replaced it — a missing
-    crop must never block the sheet, and neither may a missing PDF: the
-    recorded path is tried as given and relative to the report's own
-    directory, and failure degrades to a crop-less sheet (T3)."""
+    """Crop each dispute's ink from the geometry recorded at adjudication.
+    Rows without recorded geometry render text-only, and a missing PDF
+    degrades to a crop-less sheet: neither may block the sheet."""
     import pypdfium2 as pdfium
 
     by_page = collections.defaultdict(list)
@@ -211,9 +153,8 @@ def crop_data_uris(report, dpi=200, ctx_px=240, base_dir=None) -> dict:
             continue
         img = doc[pno].render(scale=dpi / 72, draw_annots=False).to_pil()
         for idx, d, occ in rows:
-            # cbox is the crop's box when recorded: hyphen-joined fragments
-            # unioned and line-edge context pulled across the wrap. tbox is
-            # the token's own ink, outlined inside the crop.
+            # cbox is the crop's box when recorded; tbox is the token's own
+            # ink, outlined inside the crop.
             rec = d.get("cbox") or d.get("box")
             tbox = d.get("box")
             if rec:
@@ -230,10 +171,8 @@ def crop_data_uris(report, dpi=200, ctx_px=240, base_dir=None) -> dict:
             _outline_token(crop, (tpx[0] - box[0], tpx[1] - box[1],
                                   tpx[2] - box[0], tpx[3] - box[1]))
             buf = io.BytesIO()
-            # JPEG, not PNG: the crops are slices of a grayscale scan and
-            # the reviewer judges word identity, not pixels — a Citadel
-            # sheet weighed 79MB in lossless crops and ~a tenth of that in
-            # JPEG, with the amber outline baked in before encoding (E2)
+            # JPEG, not PNG: the reviewer judges word identity, not pixels,
+            # and lossless crops make the sheet ten times the size
             crop.save(buf, format="JPEG", quality=85)
             uris[idx] = ("data:image/jpeg;base64,"
                          + base64.b64encode(buf.getvalue()).decode())
@@ -242,11 +181,8 @@ def crop_data_uris(report, dpi=200, ctx_px=240, base_dir=None) -> dict:
 
 def _beside(path, base_dir=None) -> "str | None":
     """A book file the report names, as recorded or beside the report.
-
-    Reports record the book's path relative to where the build ran; the
-    sheet renders from wherever the report now sits. Files only: an empty
-    name joined to the base directory IS the directory, and that once
-    reached pypdfium2 as a document."""
+    Files only: an empty name joined to the base directory is the
+    directory."""
     if not path:
         return None
     for cand in ([path] + ([os.path.join(base_dir, path)] if base_dir else [])):
@@ -269,9 +205,7 @@ def _run_crops(report, dpi=200, ctx_px=120, base_dir=None) -> dict:
     for prow in rows:
         pno = prow["page"]
         # The page of the PDF, which is not the page of the book wherever a
-        # blank or a duplicate was dropped ahead of it. The word crops have
-        # always used it; these used the book's number, and showed the ink
-        # of the wrong page from the first dropped page on.
+        # blank or a duplicate was dropped ahead of it.
         at = prow.get("pdf_page", pno)
         if at >= len(doc):
             continue
@@ -290,8 +224,7 @@ def _run_crops(report, dpi=200, ctx_px=120, base_dir=None) -> dict:
                                  min(img.width, x1 + cx),
                                  min(img.height, y1 + pad))).convert("RGB")
             else:
-                # No location at all: the page itself, small — a reader
-                # hunting handwriting needs the scene, not a blank row.
+                # No location at all: the page itself, small.
                 w = 560
                 crop = img.resize((w, int(img.height * w / img.width)))                           .convert("RGB")
             buf = io.BytesIO()
@@ -303,8 +236,8 @@ def _run_crops(report, dpi=200, ctx_px=120, base_dir=None) -> dict:
 
 def _surya_only_html(report, run_crops, contexts=None) -> list:
     """The advisory tier: runs ranked no-ink first, then implausibly dense,
-    then long. Not stageable — there is no old→new here; a fake run means
-    the PAGE needs a human's ruling, not a word swap."""
+    then long. Not stageable as a swap: a fake run means the PAGE needs a
+    human's ruling."""
     rows = report.get("surya_only") or []
     contexts = contexts or {}
     allr = [(p["page"], ri, r) for p in rows
@@ -402,8 +335,8 @@ def _row_html(r, crops) -> str:
     proposal = (f'<button class="apply" data-act="apply">apply '
                 f'<b>{html.escape(winner)}</b></button>' if winner
                 and winner != shipped else "")
-    # the word's neighbours, when the report addressed it: they go out
-    # with the decision so the apply step can find the same word again
+    # the word's neighbours go out with the decision so the apply step can
+    # find the same word again
     site = ""
     if "before" in r:
         site = "".join(
@@ -581,8 +514,8 @@ def render_sheet(report, crops=None) -> str:
             "page_files": report.get("page_files"),
             "sheet": _fingerprint(report)}
     if report.get("tokens") is not None:
-        # the generation of word pattern the rows are addressed in; the
-        # apply step reads the page the same way (adjudicate.tokens_as)
+        # the word pattern generation the rows are addressed in; the apply
+        # step reads the page the same way (adjudicate.tokens_as)
         meta["tokens"] = report["tokens"]
     meta = json.dumps(meta)
     parts = [
@@ -642,9 +575,8 @@ def render_sheet(report, crops=None) -> str:
 
 def _regex_sites(body, old) -> list:
     """Every word-boundary match of `old` in the body's text nodes, as
-    spans of the body. Tags are never searched. This is how a hand-written
-    `old` that is not one word of the page is found — the printed "&c.",
-    a phrase."""
+    spans of the body. Tags are never searched. For a hand-written `old`
+    that is not one word of the page ("&c.", a phrase)."""
     pat = re.compile(r"(?<![\w])" + re.escape(old) + r"(?![\w])")
     out, at = [], 0
     for k, seg in enumerate(re.split(r"(<[^>]+>)", body)):
@@ -657,15 +589,8 @@ def _regex_sites(body, old) -> list:
 def _run_pattern(words: list) -> "re.Pattern":
     """The words of a run, in order, as they may stand in the body.
 
-    A run was recorded as TOKENS — punctuation stripped — while the
-    body keeps its colons, commas and the periods in "U.S.": a legend
-    reading "AA': twin hulls G: main windlass" must match the run
-    "AA' twin hulls G main windlass". Anything non-word may stand
-    between consecutive words; six of nine deletions once went stale on
-    exactly this.
-    …and whole NUMBERS: the tokenizer drops them, so "PATENT No SEPTEMBER"
-    must match "PATENT No. 913, SEPTEMBER 12, 1838" — digits are word
-    characters a punctuation-only gap cannot cross."""
+    A run was recorded as tokens, punctuation and whole numbers stripped, so
+    any non-word characters or whole numbers may stand between its words."""
     gap = r"(?:[^\w]|\b\d+\b)*?"
     return re.compile(r"(?<![\w])"
                       + gap.join(re.escape(w) for w in words)
@@ -678,16 +603,10 @@ CONTEXT_WORDS = 20      # words of the shipped text framed on each side
 def run_context(text: str, run: str, words: int = CONTEXT_WORDS) -> "tuple | None":
     """(before, run, after): the run as it stands in its own sentence.
 
-    The advisory tier shows words tesseract never saw, and shown bare
-    they all look alike — "never developed a comprehensive" reads as
-    plausible invention, and a reviewer deleted it. Framed in the
-    sentence the book prints it in, it is unmistakably prose. The frame
-    is up to `words` words each side, cut back to the nearest sentence
-    boundary where one falls inside the window and marked with an
-    ellipsis where none does. Located on the tokenizer's own fold of
-    the text, so the recorded words match as recorded; whitespace is
-    flattened for the eye. None when the run is not in the text — the
-    row then shows the bare words, as before.
+    Up to `words` words each side, cut back to the nearest sentence boundary
+    inside the window, else marked with an ellipsis. Located on the
+    tokenizer's own fold of the text so the recorded words match. None when
+    the run is not in the text.
     """
     ws = run.split()
     if not ws:
@@ -753,15 +672,10 @@ def _context_html(ctx, fallback: str) -> str:
 def _delete_from_xhtml(xhtml, old) -> "str | None":
     """Remove one run of words from a page's text nodes, tags untouched.
 
-    A run is contiguous in the READING — but the page's markup may split
-    it across several blocks: a diagram legend is one <li> per line, a
-    flowchart's labels one <p> each, and six of a reviewer's nine
-    deletions once came back stale for exactly that. The words are
-    matched in order across consecutive text segments, with the markup
-    between them standing where it stands; only text is removed, and a
-    block the deletion empties entirely is dropped so no blank paragraph
-    marks the spot. A run whose words are not found in order reports
-    stale — partial deletion is worse than none."""
+    The markup may split a run across blocks (a legend's <li> per line), so
+    the words are matched in order across consecutive text segments. A block
+    the deletion empties is dropped. A run not found in order reports stale:
+    partial deletion is worse than none."""
     words = old.split()
     if not words:
         return None
@@ -778,9 +692,8 @@ def _delete_from_xhtml(xhtml, old) -> "str | None":
         text_parts.append(seg)
         owner.extend((k, off) for off in range(len(seg)))
     flat = "".join(text_parts)
-    # A run's ends are whole words as the reading has them, and the reading
-    # joins a word broken at a line's end: "trans-\nport" is "transport",
-    # and its second half is no "port" to take.
+    # The reading joins a word broken at a line's end ("trans-\nport"), so
+    # its second half is no "port" to take.
     m = next((m for m in _run_pattern(words).finditer(flat)
               if not re.search(r"[^\W\d_][\u0300-\u036f]*-\s*\n\s*$", flat[:m.start()])
               and not re.match(r"-\s*\n\s*[^\W\d_]", flat[m.end():])), None)
@@ -804,8 +717,8 @@ def _delete_from_xhtml(xhtml, old) -> "str | None":
             left = left.rstrip()
         segs[k] = re.sub(r"[ \t]{2,}", " ", left + right)
     out = "".join(segs)
-    # an inline element the deletion emptied goes too (an italic caption
-    # cut whole left "<p><i></i></p>"), where the page held none before
+    # an inline element the deletion emptied goes too, where the page held
+    # none before
     empty_inline = r"<(i|b|em|strong|u|span|small|sup|sub)\b[^>]*>\s*</\1>"
     if not re.search(empty_inline, xhtml):
         while re.search(empty_inline, out):
@@ -818,10 +731,8 @@ _CURL = str.maketrans({"'": "\u2019"})
 
 
 def _shapes(old) -> list:
-    """`old` in the shapes the page may store it: the reviewer's word was
-    recorded through the adjudicator's fold (straight apostrophes) and
-    lives in text space, while the book may carry curly ones and stores
-    the printed &c. as &amp;c."""
+    """`old` in the shapes the page may store it: straight or curly
+    apostrophes, and the printed &c. as &amp;c."""
     return list(dict.fromkeys((old, old.translate(_CURL),
                                old.translate(_TYPO),
                                html.escape(old, quote=False))))
@@ -842,9 +753,8 @@ def _context_score(toks, lo, hi, before, after) -> int:
 
 def _reads_already(folded, at, old, new) -> bool:
     """Whether the page already reads `new` around the `old` at
-    folded[at:]. A correction that adds what the tokeniser drops — "gs"
-    to "μgs", "D" to "[α]D" — leaves its own word standing, and applying
-    it a second time must not double the addition."""
+    folded[at:]. A correction that adds what the tokeniser drops ("gs" to
+    "μgs") leaves its own word standing and must not be applied twice."""
     if new == old:
         return False
     q = new.find(old)
@@ -858,11 +768,8 @@ def _reads_already(folded, at, old, new) -> bool:
 def _inside_a_longer_word(folded, at, n) -> bool:
     """Whether the token at folded[at:at + n] is a piece of a longer word.
 
-    The tokeniser's alphabet is Latin-1 and it stops at any letter outside
-    it: a page's "diabolē" is read as "diabol", and a correction to that
-    token would be written inside the word — "diaboléē". Only a letter or
-    an accent continues a word. A digit does not: a note's number printed
-    hard against "Lloyd's" leaves "Lloyd's" a whole word, and correctable."""
+    The tokeniser stops at any letter outside Latin-1 ("diabolē" is read as
+    "diabol"), so only a letter or an accent continues a word, not a digit."""
     def continues(ch):
         return unicodedata.category(ch)[0] in "LM"
     return bool((at > 0 and continues(folded[at - 1]))
@@ -872,8 +779,8 @@ def _inside_a_longer_word(folded, at, n) -> bool:
 def _hard_against(hard, at, n) -> tuple:
     """What the page prints with no space between it and the word at
     hard[at:at + n]: (the run before it, the run after it, where the
-    first begins, where the second ends). `hard` is the page's hard_view:
-    a change of type — a subscript, an italic — is no space."""
+    first begins, where the second ends). In `hard` (hard_view) a change of
+    type is no space."""
     a, b = at, at + n
     while a > 0 and not hard[a - 1].isspace():
         a -= 1
@@ -887,15 +794,10 @@ def _fitted(new, toks, k, folded, at, hard=None) -> tuple:
     """What to write over the word toks[k], standing at folded[at:], for
     the page to read `new` there: (text, None), or (None, why not).
 
-    A reviewer types the printed word, and the printed word can be more
-    than the tokeniser's. "8IMM" is the token "IMM" with an 8 against it:
-    the correction "81MM" is for both, and written over the token alone
-    it prints "881MM". So what `new` shares with the characters standing
-    hard against the word is not written a second time. Where `new`
-    repeats its surroundings in a way that cannot be trimmed, the page is
-    left as it is and the decision reported: a formula typed out whole
-    for one of its symbols ("C15H23ClN2O" for "ClN") would be printed
-    inside the formula, and three installed books had exactly that."""
+    The printed word the reviewer types can be more than the token ("81MM"
+    for the token "IMM" with an 8 against it), so what `new` shares with the
+    characters hard against the word is not written twice. Where that cannot
+    be trimmed, the page is left alone and the decision reported."""
     new_t = new.translate(_TYPO)
     left, right, a, b = _hard_against(hard or folded, at, len(toks[k]))
     ms = list(WORD.finditer(new_t))
@@ -948,9 +850,8 @@ def _locate(d, body, folded, words, kmax, trust_ordinal,
     """The span of `body` one swap decision names and what to write
     there: ((start, end, text), None), or (None, why it cannot be placed).
 
-    A decision that cannot be placed with certainty is stale. Stale
-    decisions are surfaced and never guessed at — a correction on the
-    wrong word is worse than none, and nobody is told."""
+    A decision that cannot be placed with certainty is stale, never guessed
+    at: a correction on the wrong word is worse than none."""
     old, new = d.get("old"), d.get("new")
     if not isinstance(old, str) or not old or not isinstance(new, str):
         return None, "it names no word"
@@ -963,8 +864,8 @@ def _locate(d, body, folded, words, kmax, trust_ordinal,
 
     if "before" not in d and "after" not in d:
         # an unaddressed row: its ordinal counted disputes, not instances.
-        # The two counts are certain to agree only when the file accounts
-        # for every instance of the word the page prints.
+        # The two counts agree for certain only when the file accounts for
+        # every instance of the word the page prints.
         if cands:
             sites = [(words[k][1], words[k][2]) for k in cands]
         else:
@@ -999,12 +900,9 @@ def _locate(d, body, folded, words, kmax, trust_ordinal,
         # the same neighbours around `new`: the correction is already in
         new_toks = tokens(new)
         if n and not new_toks:
-            # `new` makes no word the tokens can see ("1" for "l", "&c.",
-            # Greek under the old pattern), so once made the correction
-            # leaves its neighbours side by side with only `new` between
-            # them; read again, the next "l" half matching them must not be
-            # corrected too. The text between the closed-up neighbours says
-            # whether it was made: it holds `new`.
+            # `new` makes no word the tokens can see ("1" for "l", "&c."), so
+            # once made it leaves the neighbours side by side with only `new`
+            # between them: the gap between them says whether it was made.
             shown = new.translate(_TYPO).strip()
             def gap(p):
                 lo = words[p - 1][3] + len(words[p - 1][0]) if p else 0
@@ -1042,19 +940,13 @@ def _locate(d, body, folded, words, kmax, trust_ordinal,
 
 def apply_page_decisions(xhtml, rows) -> tuple:
     """One page's decisions against that page: (xhtml, outcomes), where
-    outcomes[k] is None for a decision that landed and otherwise the
-    reason it did not. Both consumers of a decisions file MUST pass
-    through here — a correction that lands via the rebuild but goes stale
-    via `codicology apply` is the divergence the 2026-08-18 review
-    confirmed (I2).
+    outcomes[k] is None for a decision that landed and otherwise the reason
+    it did not. Both consumers of a decisions file MUST pass through here.
 
-    Only the body is read or written: the <title> is not the reviewer's
-    text. Deletions run first — both kinds were recorded against the same
-    shipped text, and a word swap mutates the very characters a deletion
-    must match; the swap inside a deleted run then reports stale, which
-    is true: its site is gone, and gone was the point. Every swap is then
-    located on the same text before any is written, so one correction
-    cannot move another's neighbours or renumber its word."""
+    Only the body is touched. Deletions run first: both kinds were recorded
+    against the same shipped text, and a swap changes the characters a
+    deletion must match. Every swap is located before any is written, so one
+    correction cannot move another's neighbours or renumber its word."""
     lo, hi = body_span(xhtml)
     body = xhtml[lo:hi]
     outcomes = [None] * len(rows)
@@ -1107,8 +999,7 @@ def apply_one_decision(xhtml, d) -> "str | None":
 
 def coerce_page(d) -> "int | None":
     """A decision's page as an index, or None with the caller printing why.
-    Hand-edited files carry numeric strings; a rebuild must not crash on
-    them, and must not silently discard them either (I3)."""
+    Hand-edited files carry numeric strings."""
     try:
         return int(d.get("page"))
     except (TypeError, ValueError):
@@ -1116,12 +1007,9 @@ def coerce_page(d) -> "int | None":
 
 
 def pages_guard(recorded_page_files, actual_page_files) -> "str | None":
-    """The refusal that keeps decisions off renumbered builds (T4): a
-    decisions file recorded against N pages must not index a build with a
-    different count — --drop-pages shifts every later index, and a
-    coincidental word match would land a correction on the wrong page.
-    Returns the refusal message, or None when the shapes agree (or the
-    file predates the guard and carries no count)."""
+    """The refusal that keeps decisions off renumbered builds: --drop-pages
+    shifts every later index, so a file recorded against another page count
+    must not be applied. None when the counts agree or the file has none."""
     if recorded_page_files is None or recorded_page_files == actual_page_files:
         return None
     return (f"decisions were recorded against {recorded_page_files} page "
@@ -1134,18 +1022,16 @@ def pages_guard(recorded_page_files, actual_page_files) -> "str | None":
 def apply_decisions(epub_path, decisions_path, out=None) -> dict:
     """Feed the reviewer's exported decisions back into the EPUB.
 
-    The adjudicator never rewrites; this is the human act it reports
-    toward. Corrections land in the page's text at the word each decision
-    is addressed to, the original is kept beside the book as .preapply,
-    and every decision is accounted for: applied or stale, never silent."""
+    Every decision is accounted for, applied or stale; the original is kept
+    beside the book as .preapply."""
     import shutil
 
     from . import binding
 
     with open(decisions_path) as fh:
         dec = json.load(fh)
-    # Pages, not files: a book whose pages are bound into chapters has as
-    # many pages as it had, and a decision is addressed to a word of one.
+    # Pages, not files: a book bound into chapters has as many pages as it
+    # had, and a decision is addressed to a word of one.
     n_pages = len(binding.page_bodies(epub_path))
     refusal = pages_guard(dec.get("page_files"), n_pages)
     if refusal:
@@ -1162,9 +1048,8 @@ def apply_decisions(epub_path, decisions_path, out=None) -> dict:
         by_page[i].append(d)
     out = out or epub_path
     if out == epub_path and not os.path.exists(epub_path + ".preapply"):
-        # The first original only. A second round applied in place used to
-        # overwrite this with the first round's result, and the book as it
-        # was built could no longer be had.
+        # The first original only, so the book as built can still be had
+        # after a second round.
         shutil.copy2(epub_path, epub_path + ".preapply")
     def corrected(i, body):
         """A page with its decisions applied, for binding.rewrite_pages."""
@@ -1180,10 +1065,8 @@ def apply_decisions(epub_path, decisions_path, out=None) -> dict:
                 stale.append((d, why))
         return body
 
-    # Each entry goes back under its own record (its date, its mode, its
-    # compression), so that what the corrections changed can be read off
-    # the files; and a page bound into a chapter is taken out, corrected
-    # and bound in again.
+    # Each entry keeps its own record (date, mode, compression), and a page
+    # bound into a chapter is taken out, corrected and bound in again.
     binding.rewrite_pages(epub_path, out, corrected)
     for i in sorted(by_page):
         stale += [(d, f"page {i} is not a page of this book")
@@ -1250,10 +1133,9 @@ def _load_decisions(path: str) -> dict:
 
 
 def _same_sheet(a: dict, b: dict) -> bool:
-    """Whether two decisions files were exported from one sheet. The sheet
-    says which record it was made from; a file from before it did is
-    judged by its rows, since a second round is about other words: the
-    first round's are no longer in dispute."""
+    """Whether two decisions files were exported from one sheet: by the
+    `sheet` fingerprint, else by sharing a row (a later round is about other
+    words)."""
     if a.get("sheet") and b.get("sheet"):
         return a["sheet"] == b["sheet"]
     mine = {_site(d) for d in a["decisions"]}
@@ -1263,15 +1145,8 @@ def _same_sheet(a: dict, b: dict) -> bool:
 def file_decisions(src: str, target: str) -> dict:
     """Put an exported decisions file where a book's rebuilds will find it.
 
-    Importing a second round's file used to replace the first's, and the
-    next rebuild came out without the first round's corrections: the cache
-    holds the reading as it was made, so every round has to be applied
-    again each time. A file from another sheet now becomes a new round and
-    the one in hand is kept as an earlier one. The same sheet exported
-    again replaces the round in hand, as it should: that is the reviewer
-    changing their mind.
-
-    Rows that any round has retired are taken out of the incoming file.
+    A file from another sheet becomes a new round; the same sheet exported
+    again replaces the round in hand. Rows any round retired are dropped.
     """
     incoming = _load_decisions(src)
     rounds = decision_rounds(target)
@@ -1316,8 +1191,8 @@ def file_decisions(src: str, target: str) -> dict:
 
 def retire_decisions(path: str, numbers: list) -> list:
     """Take rows out of use by their number in list_decisions' listing.
-    They stay in the file, under `retired`, so that the next round cannot
-    bring them back unnoticed. Returns the rows retired."""
+    They stay in the file under `retired`, so a later round cannot bring
+    them back unnoticed. Returns the rows retired."""
     dec = _load_decisions(path)
     rows = dec["decisions"]
     wanted = sorted(set(numbers))

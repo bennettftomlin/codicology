@@ -1,21 +1,6 @@
-"""Structured progress, for a program driving this pipeline through a pipe.
-
-`codicology convert --progress-json` emits one JSON object per line on
-stderr — stdout stays the human-readable log. A line is an event only if
-it parses as a JSON object carrying an "event" key, so warnings and
-tracebacks can share the stream without ambiguity.
-
-The vocabulary is deliberately small, because the consumer is a GUI on the
-far side of a pipe and fails silently when a name changes:
-
-    {"event": "phase",    "phase": "ocr", "message": "OCR backend: surya"}
-    {"event": "progress", "phase": "ocr", "done": 40, "total": 312,
-     "note": "12 from cache"}
-    {"event": "result",   "epub": "out.epub", "pdf": "out.pdf"}
-    {"event": "error",    "message": "..."}
-
-Adding a field or an event is safe; renaming one is a breaking change to
-whoever is listening (the Calibre plugin is).
+"""`convert --progress-json`: one JSON object per line on stderr, each with an
+"event" key (phase, progress, result, error); other lines are not events.
+The Calibre plugin listens: adding a field is safe, renaming one breaks it.
 """
 import json
 import sys

@@ -1,7 +1,5 @@
-"""Small helpers for the markup and text a page is held in, shared by the
-modules that work on it: tags stripped, the raised figure of a note call,
-the ways one word can be set, Roman numerals. Nothing here imports the rest
-of codicology.
+"""Small helpers for page markup and text: tag stripping, note-call figures,
+character settings, Roman numerals. Imports nothing else from codicology.
 """
 from __future__ import annotations
 
@@ -12,16 +10,9 @@ import re
 def _strip_tags(fragment: str) -> str:
     """The words of a fragment, with markup removed.
 
-    Removing a tag leaves a word boundary behind, not nothing: a page whose
-    heading and subheading are adjacent blocks flattened to "Chapter
-    5Elasticity", which is why a chapter opener could not be recognised by
-    its own printed title. Inline tags inside a word (<i>, <b>) would suffer
-    the opposite fault, so only tags that open or close a block introduce
-    the space.
-
-    Only what is shaped like a tag is removed. A bare "<" in the text (a
-    reading that left "a < b and c > d" unescaped) is text, and so is
-    everything up to the next ">"; matching any "<...>" deleted it.
+    Block tags leave a space (adjacent blocks must not run words together);
+    inline tags leave nothing. Only tag-shaped text is removed, so a bare
+    "<" in the text survives.
     """
     spaced = re.sub(r"</(?:p|div|h[1-6]|li|tr|td|th|table|section|figure|"
                     r"figcaption|blockquote|ol|ul|br)\s*>|<(?:br|hr)\s*/?>",
@@ -29,9 +20,8 @@ def _strip_tags(fragment: str) -> str:
     return html.unescape(_TAG.sub("", spaced)).strip()
 
 
-# A tag: a name, then attributes that each carry a value. Every one of the
-# 998,117 tags in the shelf's 151 installed books has this shape; "<b and c>"
-# does not. Comments, declarations and processing instructions also go.
+# A tag: a name, then attributes that each carry a value ("<b and c>" is
+# text). Comments, declarations and processing instructions also match.
 _TAG = re.compile(
     r"<!--.*?-->|<[!?][A-Za-z][^<>]*>"
     r"|</?[A-Za-z][\w:.-]*"
@@ -48,9 +38,7 @@ BODY_MARKER = re.compile(r"<sup>\s*(\d{1,3})\s*</sup>")
 def _roman_to_int(s: str) -> "int | None":
     """The value of a Roman numeral, or None if it is not one.
 
-    Strict: it must re-render to exactly what was read, so "IIII", "VX" and
-    other things that merely use the letters are refused rather than guessed
-    at. A misread group number would scope a whole chapter's notes wrongly.
+    Strict: it must re-render exactly, so "IIII" and "VX" are refused.
     """
     values = {"I": 1, "V": 5, "X": 10, "L": 50, "C": 100}
     total = prev = 0
@@ -67,10 +55,8 @@ def _roman_to_int(s: str) -> "int | None":
     return total if tens[total // 10] + ones[total % 10] == s.upper() else None
 
 
-# How one word can be set two ways: the publisher's curly quotes and primes
-# where the recogniser read straight ones, a true minus for a hyphen, a
-# ligature, an ellipsis as one character. None of them changes which word
-# it is, so none of them needs the pairing proven.
+# Character variants that do not change which word it is (curly quotes,
+# dashes, ligatures, ellipsis).
 _SETTING = str.maketrans({
     "‘": "'", "’": "'", "‚": "'", "‛": "'", "′": "'",
     "“": '"', "”": '"', "„": '"', "‟": '"', "″": "''",

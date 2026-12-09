@@ -1,7 +1,5 @@
-"""TeX as the recogniser writes it: its Greek letters and signs as the
-characters they stand for, a command's braced argument, a fraction made
-flat, and the pattern of an equation set on its own line. Shared by the
-equation mending of the second and third readers and the MathML writer.
+"""TeX helpers shared by the second and third readers' equation mending and
+the MathML writer: names to characters, brace groups, flat fractions.
 """
 from __future__ import annotations
 
@@ -40,8 +38,8 @@ def _brace_group(t: str, i: int) -> "tuple[str, int]":
 
 
 def _unfrac(t: str) -> str:
-    """\\frac{A}{B} as A/B, however deep its arguments nest: a power in
-    the numerator is a brace inside the brace, which a pattern cannot count."""
+    """\\frac{A}{B} as A/B, however deep its arguments nest (a pattern
+    cannot count braces)."""
     for _ in range(64):
         m = re.search(r"\\[dt]?frac\s*(?=\{)", t)
         if not m:
@@ -67,11 +65,8 @@ GREEK = {"alpha": "α", "beta": "β", "gamma": "γ", "delta": "δ", "Delta": "Δ
          "Phi": "Φ", "Psi": "Ψ", "Omega": "Ω"}
 
 
-# The signs the recogniser spells out, measured over every inline <math> in
-# 151 books' readings (5,746 of them): \times 108, \circ 91, \dots 39,
-# \rightarrow 21, and a handful each of the rest. Stripping the backslash,
-# as a name not listed here still has done to it, left "4 times 7" and
-# "14^{circ}F" in the prose.
+# Signs the recogniser spells out. An unlisted name just loses its backslash,
+# which leaves "4 times 7" in the prose.
 MATH_SIGNS = {"times": "×", "div": "÷", "pm": "±", "cdot": "·",
               "leq": "≤", "le": "≤", "geq": "≥", "ge": "≥", "neq": "≠",
               "ne": "≠", "approx": "≈", "rightarrow": "→", "to": "→",

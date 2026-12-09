@@ -1,9 +1,6 @@
 """The assembly half of a build: the pages the reading half hands over turned
-into a book, pass by pass (links mended, furniture and signature marks set
-aside, the text layer reconciled, typography, chapters and lists, page
-numbers, duplicates and blank leaves, decisions, notes, citations, the
-index, the contents, equations), and written as an EPUB 3 package with its
-page list and nav.
+into a book, pass by pass, and written as an EPUB 3 package with its page
+list and nav.
 """
 from __future__ import annotations
 
@@ -36,16 +33,9 @@ from .reconcile import reconcile_native_text
 from .typography import close_short_links, join_page_break_hyphens, mend_swallowed_links, normalize_typography, repair_c1_controls, unusual_characters
 
 
-# A signature mark: the letter a printer set at the foot of the first page
-# of each gathering, to tell the binder the order of the sheets. "B", "D",
-# "F" down The Knights of Industry, "A A", "B B" once the alphabet is used
-# up in Lloyd's. The layout calls it text, with good confidence, and it is
-# the last paragraph of its page: bound into chapters, it stands between
-# two halves of a sentence. One alone cannot be told from a paragraph that
-# says "B". A run of them can: they climb through the alphabet as the book
-# goes on, and nothing else at the foot of a page does. On 152 books the
-# rule takes 12 marks in those two and nothing else; a table's lone "H"
-# and an index's letter "K" are single and stay.
+# A signature mark: the letter a printer set at the foot of a gathering's
+# first page ("B", later "B B"). One alone cannot be told from a paragraph
+# saying "B"; a run climbing through the alphabet can.
 _SIGNATURE = re.compile(
     r"<p>\s*((?:\d\s?)?[A-Za-z](?:\s?[A-Za-z])?(?:\s?\d)?)\s*</p>\s*$")
 
@@ -54,8 +44,8 @@ SIGNATURES_WANTED = 3
 
 
 def _signature_rank(mark: str) -> "tuple | None":
-    """Where a mark comes in a printer's series: B before C, and a doubled
-    letter after every single one. None for two different letters."""
+    """Sort key in a printer's series: B before C, doubled letters after all
+    single ones. None for two different letters."""
     letters = [ch.lower() for ch in mark if ch.isalpha()]
     if len(set(letters)) != 1:
         return None
@@ -71,7 +61,7 @@ def strip_signature_marks(bodies: list[str]) -> list[tuple[int, str]]:
             rank = _signature_rank(m.group(1))
             if rank is not None and body[:m.start()].strip():
                 found.append((i, m, rank))
-    # the longest run that climbs: what is not in it is something else
+    # the longest climbing run; marks outside it are something else
     best: list = []
     runs: list = []
     for k, (_, _, rank) in enumerate(found):
@@ -90,21 +80,14 @@ def strip_signature_marks(bodies: list[str]) -> list[tuple[int, str]]:
     return removed
 
 
-# An entry head opens its own block — heading or paragraph, bolded or not —
-# while a passing mention ("described in PIHKAL, entry #173") sits mid-sentence.
-# Only the position is matched here; the name is taken from the stripped text
-# that follows, because the books set Greek letters as inline markup and a name
-# like "α,N-DMT" begins with a tag no character class survives. TiHKAL spread
-# its fifty-five heads across four different renderings of the same convention.
+# An entry head ("#41. ...") opens its own block; a mention sits mid-sentence.
+# Only the position is matched: the name is taken from the stripped text that
+# follows, since it may begin with inline markup (Greek letters).
 ENTRY_HEAD = re.compile(r"<(?:h[1-4][^>]*|p)>\s*(?:<b>\s*)?#(\d{1,3})\.")
 
 
-# …and a fifth rendering: a bare <b> as the page's first element, no block
-# wrapper at all. Position is what separates it from a mid-sentence mention —
-# and the position is the START OF THE FRAGMENT, not a <body> tag: fragments
-# are what this sees, and the wrapper is added long after, at page assembly.
-# The first version anchored on <body>, and its test passed by constructing
-# exactly the wrapped string the code would never receive.
+# …or a bare <b> at the start of the fragment. Anchored on the fragment, not
+# <body>: the wrapper is added only at page assembly.
 ENTRY_HEAD_BARE = re.compile(r"^\s*(?:<b>\s*)?#(\d{1,3})\.")
 
 
@@ -117,13 +100,9 @@ _HEAD_FORMS = [re.compile(x, re.S) for x in (
 )]
 
 
-# A table has one head. The recogniser can give it two: Tasks, Skills, and
-# Institutions' Table 7.2 came back as <thead>Panel A…</thead><tbody>…</tbody>
-# <thead>Panel B…</thead><tbody>…</tbody>, the second panel's heading read as
-# a second head. Browsers draw it, but it is not HTML, and Amazon's
-# converter refused the table and with it the whole book's reflowable
-# layout: the Kindle copy came back as fixed pages, like a PDF. A head after
-# the first is rows of the body; its cells stay header cells.
+# A table has one head. A second <thead> from the recogniser is invalid HTML
+# and makes Amazon's converter fall back to fixed pages for the whole book;
+# it becomes a <tbody>, its cells staying header cells.
 _INNER_TABLE = re.compile(r"<table\b(?:(?!<table\b).)*?</table>", re.S)
 
 
@@ -147,24 +126,11 @@ def one_table_head(body: str) -> str:
 
 
 def normalize_entry_heads(body: str) -> str:
-    """
-    One look for every entry head, whatever the recogniser made of it.
-
-    The same printed convention arrived as five different markups — <h2>, <h4>
-    with bold, bold paragraphs, plain paragraphs, and a bare <b> opening the
-    page — so entries open at random visual weights through the book. Each is
-    rewritten to the same heading, full name list kept, Greek already restored
-    by normalize_math. Only the page's first match is touched: a mid-page
-    mention is prose and stays prose.
-    """
+    """Rewrite the page's first entry head, in whichever markup it came, as
+    one <h3 class="entry">. Runs after normalize_math."""
     for form in _HEAD_FORMS:
-        # Anywhere on the page, not an opening window: entries begin mid-page
-        # whenever the previous one ends there, and a fixed window left thirty
-        # of these unstyled the first time — the same mistake the entry FINDER
-        # made and fixed a round earlier. The forms themselves carry the
-        # safety: a heading tag is a heading wherever it sits, a whole-bold or
-        # #-opening paragraph likewise, and the bare-<b> form stays anchored to
-        # the page start inside its own pattern.
+        # Anywhere on the page: entries begin mid-page. The forms themselves
+        # only match a head.
         m = form.search(body)
         if m:
             text = " ".join(_strip_tags(m.group(1)).split())
@@ -175,12 +141,8 @@ def normalize_entry_heads(body: str) -> str:
 
 def _load_cover(spec: str, page_paths: list[str],
                 page_ids: list[str] | None) -> bytes | None:
-    """
-    The cover image, from a page of this book or a file of the reader's choosing.
-
-    A page selector reuses the same names as --drop-pages; a path takes the
-    file as it stands, which is how an unenhanced original gets in.
-    """
+    """The cover image as JPEG bytes, from a file path or a page selector
+    (as --drop-pages takes)."""
     path: str | None = None
     if os.path.exists(spec):
         path = spec
@@ -203,13 +165,8 @@ def _load_cover(spec: str, page_paths: list[str],
 
 
 def find_numbered_entries(bodies: list[str]) -> list[tuple[int, str, int]]:
-    """
-    Reference-work entries ("#41. 5,6-MeO-MIPT") by the page they open on.
-
-    TiHKAL and PiHKAL's second halves are organised by these, not by chapters,
-    and they are what a reader actually navigates to. The head is set bold at
-    the top of the entry's first page, which the recogniser preserves.
-    """
+    """Reference-work entries ("#41. 5,6-MeO-MIPT") as (page, title, number),
+    for the nav."""
     out: list[tuple[int, str, int]] = []
     seen: set[int] = set()
     for i, body in enumerate(bodies):
@@ -228,8 +185,7 @@ def find_numbered_entries(bodies: list[str]) -> list[tuple[int, str, int]]:
     return out
 
 
-# An item that has already printed its own marker: the numeral or bullet the
-# page shows, before any of the item's words.
+# A list item that prints its own number or bullet before its words.
 SELF_MARKED_NUM = re.compile(r"<li[^>]*>\s*(?:<[^/][^>]*>\s*)*\d{1,3}[.)]\s")
 
 
@@ -241,24 +197,11 @@ LIST_OPEN = re.compile(r"<(ol|ul)\b([^>]*)>", re.I)
 
 def normalize_list_markers(bodies: list[str]) -> int:
     """
-    Stop a list drawing a marker the item has already printed.
+    Stop a list drawing a marker its items already print ("1. 1. Suppose").
 
-    The recogniser hands back a real <ol> whose items still carry the number
-    the page showed — "<li>1. Suppose the multiplier…" — so a reader draws
-    its own "1." beside ours and the item reads "1. 1. Suppose". Principles
-    of Economics shipped 813 of those, and 450 doubled bullets besides. The
-    recogniser already writes list-style-type: none on some lists, which is
-    exactly why other books came out clean; it simply does not do it
-    consistently.
-
-    The marker in the text is what the page printed, so it stays: a list may
-    begin at five, or number by citation rather than position, and stripping
-    it would delete something the book actually says. What is suppressed is
-    the marker the READER would add — presentation only, no text touched.
-
-    Only a list whose items mostly mark themselves is changed, so a list
-    where one item merely opens with a date or a figure number is left as it
-    is.
+    The printed marker stays (a list may start at five); the list gets
+    list-style-type: none instead. Only lists whose items mostly mark
+    themselves are changed.
     """
     changed = 0
     for bi, body in enumerate(bodies):
@@ -267,7 +210,6 @@ def normalize_list_markers(bodies: list[str]) -> int:
             kind, attrs = om.group(1).lower(), om.group(2)
             if "list-style" in attrs.lower():
                 continue                      # the recogniser already said so
-            # find this list's close, respecting nesting
             depth, pos, close = 1, om.end(), None
             while depth and pos < len(body):
                 nxt = re.search(rf"<(/?){kind}\b[^>]*>", body[pos:], re.I)
@@ -279,8 +221,7 @@ def normalize_list_markers(bodies: list[str]) -> int:
                     close = pos
             if close is None:
                 continue
-            # judge this list on ITS OWN items: a nested list that marks
-            # itself must not talk its parent into being restyled too
+            # judge the list on its own items, nested lists removed
             own = body[om.end():close]
             while True:
                 stripped = re.sub(
@@ -295,13 +236,8 @@ def normalize_list_markers(bodies: list[str]) -> int:
             pat = SELF_MARKED_NUM if kind == "ol" else SELF_MARKED_BUL
             marked = len(pat.findall(own))
             if marked * 2 < items:
-                # Not the list's convention — a marker on one item of four is
-                # the recogniser catching a glyph it missed on the rest, and
-                # it renders as "• •" on that item alone. Suppressing the
-                # list's own markers would strip the other three of theirs,
-                # so the stray goes instead. Only ever a bullet: the <li>
-                # already says "list item", so the glyph carries nothing a
-                # number might, and it is not a word by any count taken here.
+                # A stray marker on a few items: drop the glyph itself (only
+                # a bullet, which carries nothing a number might).
                 if marked and kind == "ul":
                     fixed = re.sub(
                         r"(<li[^>]*>\s*(?:<[^/][^>]*>\s*)*)[•·▪‣∙]\s+",
@@ -322,25 +258,12 @@ def normalize_list_markers(bodies: list[str]) -> int:
 # ── EPUB builder ──────────────────────────────────────────────────────────────
 
 def _restrict_page_list_to_pagebreaks() -> None:
-    """Make the EPUB's page-list mean what its name says.
+    """Make ebooklib's page-list take only epub:type="pagebreak" elements.
 
-    ebooklib decides what belongs in the page-list by asking whether an
-    element carries both an epub:type and an id — never which epub:type. Our
-    note markers carry exactly that pair, and necessarily: epub:type="noteref"
-    is what earns a popup in a reading system, and the id is what the note's
-    backlink answers. So every marker was filed as a printed page. One book
-    shipped a page-list of 567 footnote markers labelled 1, 2, 3, restarting
-    at each chapter. It is hidden, so nobody browsing a contents list would
-    see it — but a reading system offering "go to page" would have obeyed it,
-    which is a wrong link wearing the authority of the printed edition.
-
-    The harvester is replaced rather than worked around. Dodging it — moving
-    the id off the anchor so the pair never co-occurs — would work today and
-    break silently the moment note ENTRIES take an epub:type="footnote" for
-    popup support, which is a thing worth doing later. Correcting the rule
-    survives that; the page-list purity test is what catches it if this stops
-    being applied at all.
+    ebooklib files any element with an epub:type and an id, so note
+    markers (noteref, with ids for backlinks) were listed as pages.
     """
+
     from ebooklib import utils as _eu
 
     if not hasattr(_eu, "get_pages"):       # loudly, not silently
@@ -409,14 +332,12 @@ def build_epub(
                      " and will be read again, which is what puts the "
                      "labels there"))
 
-    # A page printed sideways is turned once it has been read as it lies,
-    # its head and page number kept upright (see TURN_MIN_CONFIDENCE).
+    # Sideways pages are turned after being read as they lie (see
+    # TURN_MIN_CONFIDENCE).
     turn_sideways_bodies(page_paths, cache, backend)
 
     if switches.CACHE_ONLY:
-        # Said before anything is done, and of every page at once: a
-        # rebuild that must not read should not get as far as page 206 to
-        # find that out.
+        # Checked up front for every page, before any work.
         unread = [k for k, path_ in enumerate(page_paths)
                   if cache is None or cache.get(path_) is None]
         if unread:
@@ -445,42 +366,33 @@ def build_epub(
         book.add_metadata("OPF", "meta", "", {"name": "codicology:build",
                                               "content": switches.BUILD_NOTE})
 
-    # Load each batch from disk rather than holding every page in memory: a
-    # 300-page book at full resolution is several GB of decoded pixels. Figures
-    # go straight into the book for the same reason.
+    # Pages are loaded per batch, not held in memory: a long book at full
+    # resolution is several GB of pixels.
     rp = _read_pages(page_paths, backend, cache, book, strip_furniture)
     (bodies, page_figures, figure_data,
      n_figures, n_blank_figures, n_label_rules, n_reattached, n_phantoms,
      n_forms, n_hand_figures,
      n_doubled, pages) = rp
-    # Each page's blocks are carried through every pass below that rewrites
-    # its string (model.sync_pages), so that a pass moved onto blocks finds
-    # them as the passes before it left the page. The count is of block
-    # boundaries a pass's change straddled, where the carrying is a guess.
+    # Every pass below that rewrites bodies must call _carry_pages, keeping
+    # each page's blocks in step (model.sync_pages). Counts boundaries a
+    # change straddled, per pass.
     carried: "dict[str, int]" = {}
 
     def _carry_pages(after: str) -> None:
         n = sync_pages(pages, bodies)
         if n:
             carried[after] = carried.get(after, 0) + n
-    # A line the layout called furniture that the book never repeats is a
-    # caption, a note or an imprint at the page's edge: back into the page.
+    # Furniture the book never repeats is content at the page's edge.
     for _i, _t in restore_lone_furniture(pages, bodies):
         print(f"    [~] page {_i + 1}: {_t[:70]!r} was labelled page furniture "
               f"but is printed on no other page — put back")
     _carry_pages("lone furniture")
-    # Running heads and feet are read from the pages, where they were set
-    # aside as blocks; a page cached before heads were kept says so.
     page_furniture = furniture_texts(pages)
     furniture_known = [p.furniture_known for p in pages]
-    # What the layout labelled a heading or a printed contents, as the pages
-    # hold it when read: the contents falls back on these.
     label_heads = labelled_heads(pages)
     toc_label_pages = labelled_contents_pages(pages)
-    # How much of each page's foot the layout itself called footnotes.
     foot_labelled = footnote_share(pages)
-    # Before anything reads the pages as text: what an unclosed address
-    # swallowed is text again from here on.
+    # Before anything reads the pages as text.
     n_swallowed = mend_swallowed_links(bodies)
     _carry_pages("swallowed links")
     if n_swallowed:
@@ -507,8 +419,7 @@ def build_epub(
             print("    " + switches.SECOND_OPINION.summary())
         if switches.THIRD_OPINION is not None and switches.THIRD_OPINION.summary():
             print("    " + switches.THIRD_OPINION.summary())
-        # also when it was asked nothing: an earlier build's account would
-        # otherwise stay beside a book it no longer describes
+        # written even when empty, so no stale sheet is left beside the book
         _sheet = switches.SECOND_OPINION.write_sheet()
         if _sheet:
             print(f"    second reader: its changes and the differences it "
@@ -522,9 +433,8 @@ def build_epub(
               f"document facsimile's fields are not prose; their text "
               f"stays in the PDF layer")
 
-    # Decoration that recurs down the book is furniture, not artwork, and is
-    # dropped here — before anything downstream counts what a page holds, so
-    # a page carrying nothing but an ornament is judged on what it really has.
+    # Recurring decoration is furniture: dropped before anything counts what
+    # a page holds.
     furniture = find_image_furniture(page_figures, figure_data)
     if furniture:
         for i, names in enumerate(page_figures):
@@ -547,11 +457,8 @@ def build_epub(
               f"furniture, freeing {freed / 1048576:.1f} MB")
     _carry_pages("decoration")
 
-    # The same reconciliation, for lines of type rather than pictures: a head
-    # the layout pass labelled furniture on most pages it sometimes labels a
-    # heading, and that copy lands inside the sentence running across the page
-    # break. Here, beside the picture pass and for the same reason — before
-    # anything downstream counts or links what a page holds.
+    # Likewise for running heads the layout sometimes labels a heading: drop
+    # them before anything counts or links what a page holds.
     if strip_furniture:
         missed = strip_missed_running_heads(bodies, page_furniture, pages)
         _carry_pages("running heads")
@@ -582,15 +489,9 @@ def build_epub(
         print(f"    took out {len(signatures)} signature mark(s) the printer "
               f"set at the foot of a gathering's first page: "
               + ", ".join(f"{mark} (page {i + 1})" for i, mark in signatures))
-    # Subscripts and powers are set as such only where the page has no
-    # born-digital text. Where it has, the layer is the better reading of
-    # them: the recogniser reads a printed Y₁ as "Y_L" and e_D as "e_p", the
-    # layer holds "Y1" and "eD", and the reconciler below takes the layer's
-    # word. Set as <sub> first, the tag stood between the words and the
-    # layer was no longer asked: 127 subscripts in the three economics
-    # textbooks went back to the recogniser's letters on the first shelf
-    # run of this rule. A flat "Y1" with the right figure is the better of
-    # the two.
+    # Scripts are set as <sub>/<sup> only on pages with no born-digital text:
+    # elsewhere the tags would keep the reconciler from taking the layer's
+    # better reading.
     bodies = [one_table_head(normalize_entry_heads(normalize_math(
         b, scripts=not (i < len(page_paths)
                         and os.path.exists(page_paths[i] + ".native")))))
@@ -616,11 +517,7 @@ def build_epub(
               f"reading had passed over them:")
     for _pi, _before, _words, _after in reconcile_native_text.put_back:
         print(f"      page {_pi + 1}: “{_before} [{_words}] {_after}”")
-    # After the layer has had its say and not before. A PDF's text layer
-    # is flat: it holds "km2" for km², and a word it holds differently
-    # from ours is taken from it. Set first, "km²" was one word the layer
-    # spelled another way and came back "km2": the first whole-shelf run
-    # of this rule showed it in four born-digital books.
+    # After reconciling: the layer's flat "km2" would otherwise replace "km²".
     bodies = [set_unit_powers(b) for b in bodies]
     _carry_pages("unit powers")
     for _pi, _before, _figure, _after in reconcile_native_text.unplaced:
@@ -628,16 +525,14 @@ def build_epub(
               f"“{_figure}” between “{_before}” and “{_after}”, and the "
               f"reading has no such figure there — left as read; worth "
               f"a look")
-    # Straight after reconciliation, because that is where they come in, and
-    # before typography, because two of them ARE quote marks.
+    # After reconciliation, which brings them in; before typography, since
+    # two of them are quote marks.
     n_c1 = repair_c1_controls(bodies)
     _carry_pages("control characters")
     if n_c1:
         print(f"    repaired {n_c1} punctuation mark(s) the text layer "
               f"delivered as control characters")
-    # After reconciliation, the lesson the chapter separator taught: the
-    # publisher's layer keeps straight quotes, and reconciling after this
-    # pass would quietly put them back.
+    # After reconciliation, which would otherwise put straight quotes back.
     if typography_flag:
         tst = normalize_typography(bodies, page_paths)
         _carry_pages("typography")
@@ -651,10 +546,7 @@ def build_epub(
         if odd:
             print("    [~] characters that usually mean the OCR stumbled: "
                   + ", ".join(f"{c!r} x{n}" for c, n in odd))
-    # After reconciliation, never before it. Reconciling corrects our reading
-    # against the publisher's text, word by word; the merged opening
-    # "Chapter 1. Economics" has no counterpart there, so running it first
-    # let the correction quietly take the separator back out again.
+    # After reconciliation, which would undo the merged "Chapter 1. Title".
     n_chapters = normalize_chapter_heads(bodies)
     _carry_pages("chapter heads")
     if n_chapters:
@@ -683,8 +575,7 @@ def build_epub(
         progress.emit(event="phase", phase="folios",
                       message="Reading printed page numbers")
         folios = folios or []
-        # Pages cached before running heads were kept carry no furniture record,
-        # and for those absence means nothing. Only they pay for a second look.
+        # Only pages cached before heads were kept are read again.
         legacy = [i for i, known in enumerate(furniture_known) if not known]
         if legacy:
             print(f"    {len(legacy)} page(s) cached before heads were kept — "
@@ -692,13 +583,8 @@ def build_epub(
             for i, f in zip(legacy, read_folios([page_paths[i] for i in legacy],
                                                 backend)):
                 folios[i] = Folio(i, f.number, f.text, f.confident)
-                # Fold the reading back into the cache, upgrading the entry to
-                # the head-keeping format: the second pass costs hours on a
-                # long book, and without this every rebuild pays it again. A
-                # head the pass could not read is recorded as absent — a small
-                # untruth against what a fresh full-resolution pass might find,
-                # but the honest alternative is paying for that pass, and the
-                # pages it misses here were mostly true absences when measured.
+                # Cache the reading so rebuilds do not pay again; a head not
+                # read is recorded as absent.
                 if cache is not None:
                     old_items = cache.get(page_paths[i])
                     if old_items is not None:
@@ -731,10 +617,8 @@ def build_epub(
             if not (audit.inversions or audit.duplicates or audit.gaps):
                 print("    order, numbering and coverage all check out")
         if audit.misreads:
-            # The audit knows these readings fit nowhere, so the resolver must
-            # not anchor on them: a chapter opener printing its chapter number
-            # where the folio sits is exactly how "folio 8" landed chapter 2's
-            # contents line on chapter 8's opening page. Demote, keep density.
+            # Misreads (often a chapter number where the folio sits) are
+            # demoted so the contents resolver does not anchor on them.
             bad = {idx for idx, _ in audit.misreads}
             folios = [f if f.index not in bad else
                       Folio(f.index, f.number, f.text, False) for f in folios]
@@ -749,31 +633,12 @@ def build_epub(
         write_review_sheet(review_sheet, page_paths, verdicts, title, flags, page_ids)
 
     if dedupe:
-        # Duplicate detection defends against a page CAPTURED twice — a video
-        # dwelling on one spread, a photographer shooting a page again. A
-        # born-digital page cannot be that: the publisher's pagination is
-        # authoritative, and two of its pages are two pages however alike they
-        # read. Textbook problem sets are alike on purpose — consecutive
-        # problems share their whole template and differ in one variable, and
-        # one such page, whose own repeated sub-question left it few distinct
-        # fragments to divide by, scored 0.569 against its neighbour and was
-        # dropped with 290 words on it.
+        # Dedupe is for pages captured twice; born-digital pages never are.
         native = {i for i, p in enumerate(page_paths)
                   if os.path.exists(p + ".native")}
-        # How alike two pages must be before one is deleted depends on where
-        # they came from. A camera shooting the same page twice produces two
-        # different readings of it, so a loose bar is right. A PDF that holds
-        # a page twice holds it identically — measured at 1.00 on a scan that
-        # really did duplicate two leaves. At the camera's bar, that same
-        # scan lost compound #20 of a chemical reference because its entry is
-        # laid out like compound #24's: 0.59, and gone.
-        #
-        # And a PDF's copy is the whole page, so the two must be alike each
-        # way. The score asks how much of the SMALLER page the other holds,
-        # and a title page is held whole by the copyright page after it,
-        # whose cataloguing entry quotes it word for word: The Modern
-        # Corporation lost its title page at 1.00. Each page must be nearly
-        # all of the other.
+        # A PDF holds a duplicate identically, so its bar is high and both
+        # ways (a copyright page can contain the whole title page); a camera's
+        # two readings differ, so its bar is loose.
         from_pdf = any(os.path.exists(p + ".source.json") for p in page_paths)
         floor = 0.90 if from_pdf else DUPE_SIMILARITY
         dropped = {v.index for v in verdicts
@@ -791,32 +656,18 @@ def build_epub(
         dropped = set()
 
     if drop_blank:
-        # A page with no text and no picture on it has nothing to show. In a
-        # facsimile PDF a blank leaf is worth keeping, because pagination is the
-        # point; in a reflowable book it is an empty screen the reader swipes
-        # past for no reason. Emptiness here is not a judgement about quality —
-        # every fragment the page produced has already been assembled into
-        # `bodies`, so a page that is empty at this point genuinely carries
-        # nothing, and dropping it cannot lose anything.
         blank = {i for i, body in enumerate(bodies)
                  if i not in dropped and "<img" not in body
                  and _reads_as_empty(_strip_tags(body))}
-        # An empty body means one of two very different things: an empty
-        # leaf, or a page this pipeline failed to read. Both fabrication
-        # witnesses are deaf here — they judge text we produced, and we
-        # produced none — so a failed page would be deleted with the word
-        # "blank" beside it and nothing to tell it apart. Ask the classical
-        # reader, which cannot invent: real words on a page we read as empty
-        # mean it is not empty. Show-through from a facing map yields a few
-        # junk fragments, so it takes a sentence's worth to overrule us.
+        # An empty body may be a page we failed to read. The classical reader
+        # cannot invent words, so a sentence's worth from it keeps the page
+        # (fewer may be show-through).
         if blank:
             second_opinion = set()
             for i in sorted(blank):
                 n = witness._classical_word_count(page_paths[i], min_len=3)
                 if n is None:
-                    # Nothing can tell an empty leaf from a page we failed to
-                    # read, so this page is about to be deleted on our own
-                    # word alone. Counted, and reported at the end.
+                    # No witness: deleted on our word alone; reported at the end.
                     switches.UNWITNESSED["blank"] += 1
                 elif n >= 10:
                     second_opinion.add(i)
@@ -825,9 +676,7 @@ def build_epub(
                 for i in sorted(second_opinion):
                     print(f"    [!] page {i} read as empty, but a classical "
                           f"reader finds text on it — kept, not dropped")
-        # And the inverse suspicion: a page with only a few words on
-        # visually blank paper. The empty test above cannot see these —
-        # they carry text, just not the book's.
+        # And the inverse: a few words on visually blank paper.
         phantom = _phantom_blank_pages(
             page_paths,
             [_strip_tags(b) for b in bodies],
@@ -847,10 +696,8 @@ def build_epub(
             print(f"    dropped {len(blank)} blank page(s) "
                   f"({len(page_paths) - len(dropped)} kept)")
 
-    # The joiner runs FIRST: decisions were recorded against the shipped
-    # book, whose page-turn words were already whole, so the rebuild must
-    # reproduce the joins before the corrections can find their sites —
-    # the other order stales every decision on a joined word (B1).
+    # Before decisions, which were recorded against a book whose page-turn
+    # words were already joined.
     jst = join_page_break_hyphens(bodies, dropped)
     _carry_pages("page-break hyphens")
     if jst["joined"] or jst["refused"]:
@@ -859,10 +706,8 @@ def build_epub(
               + (f", {jst['refused']} left as printed (compound or unknown)"
                  if jst["refused"] else ""))
 
-    # Review happens in rounds, each reviewed against the book the
-    # previous round produced, so the files apply in the order given — a
-    # later round's "occurrence 1" counts among the text the earlier round
-    # left. Merging rounds into one file would sort that history away.
+    # Decision rounds apply in order: each was made against the book the
+    # previous round produced.
     for rnd, path_ in enumerate(_decision_rounds(decisions_path), 1):
         dst = apply_reviewer_decisions(
             bodies, path_, kept_pages=len(bodies) - len(dropped),
@@ -873,49 +718,31 @@ def build_epub(
                   + (f", {dst['stale']} stale" if dst["stale"] else ""))
         _carry_pages("decisions")
 
-    # One placement of the printed contents serves every consumer below —
-    # link_notes' chapter scoping and the nav alike. Two independent calls
-    # could silently diverge as bodies mutate between them (C6).
+    # One placement of the printed contents serves both link_notes and the
+    # nav, so they cannot diverge as bodies change.
     placed_and_pages = (_place_toc_entries(bodies, folios, dropped,
                                            book_title=title)
                         if folios is not None else ([], set()))
 
     if link_notes_flag:
-        # chapter starts, where the printed contents can supply them: a leaf
-        # titled "5 THE CASE OF…" placed at page P starts chapter 5 there.
-        # Books number their chapters in Arabic or in Roman and both readings
-        # land on the same scale, so "I" and "1" alike open chapter one. That
-        # also covers the OCR reading a printed 1 as an I, which is what the
-        # narrower rule here used to be for.
+        # chapter starts from the printed contents: "5 THE CASE OF…" at page
+        # P starts chapter 5; Roman and Arabic numbers share one scale.
         chapter_starts = []
         if folios is not None:
             placed_ch, _tocp = placed_and_pages
             for e, tgt, _ok in placed_ch:
                 mnum = re.match(r"^([IVXL]{1,6}|\d{1,2})\s+\S", e.title)
-                # depth 1 included: a chapter row promoted to section rank
-                # because subsections follow it is still a chapter start
+                # depth 1 too: a chapter row with subsections is ranked lower
                 if e.depth >= 1 and mnum and tgt is not None:
                     tok = mnum.group(1)
                     no = int(tok) if tok.isdigit() else _roman_to_int(tok)
                     if no is not None:
                         chapter_starts.append((no, tgt))
-        # Which linker answers a numbered marker is a property of the BOOK.
-        # A Notes section, back-of-book or per-chapter, claims every numbered
-        # superscript in the prose; only a book without one may read numbers
-        # at the foot of the page as footnotes. Symbols carry no such
-        # ambiguity — no endnote scheme uses an asterisk — so the symbol pass
-        # runs regardless, and The Invisible Government, which mixes symbol
-        # footnotes with numbered endnotes, gets both linkers each taking
-        # only what is theirs.
+        # A book with a Notes section has numbered endnotes; only a book
+        # without one may read numbered footnotes. Symbol footnotes are linked
+        # regardless. Only strict Notes heads count: a References
+        # bibliography does not rule out numbered footnotes.
         n_note_heads = count_notes_heads(bodies)
-        # Only the strict heads gate the numbered footnote pass. Widening it
-        # to READ References as well cost three books every same-page link
-        # they had — 35, 14 and 4 — because a book can print numbered notes
-        # at the foot of the page AND close with a References bibliography,
-        # and the wider word calls that a notes section. The measurement
-        # that let it through was taken against already-linked copies, where
-        # the pass had nothing left to claim and returned zero either way;
-        # the shelf rebuild is what caught it.
         fstats = link_footnotes(bodies, allow_numbered=(n_note_heads == 0),
                                 foot_labelled=foot_labelled)
         _carry_pages("footnotes")
@@ -927,34 +754,13 @@ def build_epub(
                      if fstats["table"] else "")
                   + f", {fstats['skipped']} left unsure")
         if n_note_heads >= 2:
-            # Several "Notes" heads SUGGEST chapter-endnotes, where each
-            # section closes the chapter it follows and position alone
-            # scopes them. It is a guess at the layout and not a reading of
-            # it: a back-of-book section whose title happens to appear twice
-            # looks exactly the same from here.
-            #
-            # So both layouts are read and the book decides between them, by
-            # how many of its own markers each one can account for. Asking
-            # only whether the chapter layout found ANY section was the
-            # narrow version of this test, and a book that prints "NOTES"
-            # twice at the back of one continuous section answered yes with
-            # two sections and 41 links, which silently vetoed the 875 the
-            # other layout binds — 36 chapters' worth, aligned and agreeing.
-            #
-            # Counting links alone will not do it. Read as chapter-endnotes,
-            # a back-of-book section binds every marker in the book to its
-            # FIRST group — every chapter's note 1 to chapter one's note 1 —
-            # so it can tie on links while most of them are wrong. What
-            # separates the two readings is how many scopes each can offer:
-            # one section swallowing the whole book against a group per
-            # chapter, each of which link_notes refused to pair until its
-            # numbers agreed with the body's.
-            #
-            # So the section reading is adopted only when it parsed groups,
-            # did not refuse for misalignment, accounts for at least as many
-            # markers, and tells more scopes apart than the chapter reading.
-            # Anything less and the chapter reading stands, which assumes
-            # least: position scopes it, and nothing is inferred.
+            # Several Notes heads suggest per-chapter endnotes, but a
+            # back-of-book section can repeat its title. Both layouts are
+            # tried. The back-of-book reading wins only if it parsed groups,
+            # aligned, links at least as many markers, and has more scopes:
+            # link counts alone can tie while the chapter reading binds every
+            # note 1 to the first section's.
+
             before = list(bodies)
             cstats = link_chapter_notes(bodies, dropped)
             chapter_result = list(bodies)
@@ -999,8 +805,8 @@ def build_epub(
 
     _carry_pages("notes")
     if link_citations_flag:
-        # After the note linkers on purpose: the Chicago pass finds its note
-        # paragraphs by the ids they leave behind.
+        # Must run after the note linkers: the Chicago pass finds note
+        # paragraphs by their ids.
         cst = link_citations(bodies, dropped)
         _carry_pages("citations")
         if cst["authordate"] or cst["chicago"]:
@@ -1018,11 +824,9 @@ def build_epub(
             print(f"    [!] citations: {cst['reverted']} page(s) reverted — "
                   f"a link would have changed the page's words")
 
-    # The printed page numbers, written where a reading system can act on
-    # them: a page-list is how "go to page 147" and a citation to the paper
-    # edition survive reflowable text. The id is the page's own index, which
-    # is unique by construction; the number goes in the label, where a folio
-    # repeated by a misprint cannot collide with anything.
+    # Printed page numbers as pagebreak marks for the page-list. The id is
+    # the page index (unique); the folio goes in the label, where a misprinted
+    # repeat cannot collide.
     if check_folios and folios:
         numbers, refused, distrusted = fill_folio_gaps(folios)
         if distrusted:
@@ -1058,17 +862,14 @@ def build_epub(
                   + (f", {restored} of them restored where the page carried "
                      f"no printed number" if restored else ""))
         if link_index_flag:
-            # After the anchors exist, from the same folio map they used. A
-            # folio the audit distrusted never entered `numbers`, so the
-            # index cannot link through a misread.
+            # Uses the same folio map as the anchors; distrusted folios are
+            # not in it.
             folio_to_page = {n: i for i, n in numbers.items()
                              if i not in dropped}
             ist = link_index(bodies, folio_to_page, dropped)
             _carry_pages("index")
-            # Every outcome is said. An index whose heading was lost reads,
-            # to the linker, exactly like a book with no index, and saying
-            # nothing on that path is how Lost Worlds shipped 1,720 plain
-            # references from a build whose log looked clean.
+            # Every outcome is reported: a lost index heading looks like no
+            # index at all.
             if not ist["found"]:
                 print("    index: no heading reading INDEX — nothing linked")
             elif ist["skipped_paragraph_index"]:
@@ -1093,20 +894,11 @@ def build_epub(
         print("    index: needs --check-folios for the folio map — nothing "
               "linked")
 
-    # The book's own running heads, which name the chapter a reader is
-    # inside and assert it on every page of it. Computed whether or not a
-    # printed contents parsed: where one did, this cross-checks it; where
-    # none did, it is a better skeleton than the layout's isolated labels,
-    # because a span repeated twenty times is stronger evidence than a
-    # single block that happened to be tagged a heading.
+    # Chapters from the running heads: a cross-check on the printed contents,
+    # and a better fallback than isolated heading labels.
     furn_chapters, furn_stats = chapters_from_furniture(page_furniture)
-    # Two sources describe the same skeleton, and the heading outline should
-    # take whichever it can get. Running heads name the chapter a reader is
-    # inside; the printed contents names it too, and on the books where the
-    # heads are a document designation or a publisher's URL — every field
-    # manual here — the contents is the only one that speaks. Measured: ten
-    # books have contents hierarchy and no usable running heads, and their
-    # outlines went uncorrected.
+    # Chapter titles are lifted from both the contents and the running heads;
+    # either may be the only usable source.
     outline_chapters = []
     if folios is not None:
         placed_ch, _ = placed_and_pages
@@ -1117,23 +909,12 @@ def build_epub(
                     (anchors[k + 1][0] - 1) if k + 1 < len(anchors)
                     else len(bodies) - 1)
             for k, (pg, title) in enumerate(anchors)]
-    # The contents leads, as it does for the nav: it is the book's own
-    # declaration, where the running heads are an inference from the
-    # margins — and a weak one on some books. One manual's heads yielded
-    # "May 2" and the bare word "Chapter" as chapter names, which matched
-    # no heading on any page AND, merely by existing, kept the contents
-    # from being consulted at all.
+    # The contents first: it is the book's own declaration.
     n_promoted = 0
     if outline_chapters:
         n_promoted += promote_chapter_headings(bodies, outline_chapters)
-    # Then the heads, even when the contents already spoke. The contents
-    # names the divisions it ranks highest, and in a book built of Books or
-    # Parts those are the Parts — its forty-four chapters sit a level below
-    # the cut, so consulting the contents alone lifted two of them and left
-    # the rest at h3 under their own chapter numbers. The heads name those
-    # chapters directly. Letting the contents' mere existence silence them
-    # cost more than it ever saved: a title that matches no heading on any
-    # page promotes nothing, so a second source can only add.
+    # Then the heads too: where the contents ranks Parts highest, the heads
+    # name the chapters. A title matching no heading promotes nothing.
     if furn_chapters:
         n_promoted += promote_chapter_headings(bodies, furn_chapters)
     _carry_pages("chapter titles")
@@ -1160,9 +941,6 @@ def build_epub(
             continue
         body = ""
         if embed_images:
-            # The page keeps whatever encoding it was stored in — a rendered
-            # page is lossless PNG now, and naming it .jpg with a JPEG media
-            # type would describe the file wrongly to every reader.
             ext = os.path.splitext(page_paths[i])[1].lower() or ".jpg"
             mime = {".png": "image/png", ".jpg": "image/jpeg",
                     ".jpeg": "image/jpeg", ".webp": "image/webp",
@@ -1180,45 +958,30 @@ def build_epub(
 
         body += page_body
 
-        # A page's printed number is a mark on it and not its content: with
-        # the page list on, a page nothing was read from still had its mark,
-        # was taken for a page with something on it, and lost the picture a
-        # page without a number would have been given. The Knights of
-        # Industry's handwritten note was shown only until the book was
-        # built with page numbers.
+        # A page mark is not content: a page with only a mark is unread.
         mark = _PAGE_MARKS.match(body)
         if not body[mark.end():].strip():
             body = body[:mark.end()] + _page_as_itself(book, page_paths[i], i)
         if not body.strip():
-            # A page can legitimately end up with nothing on it — a blank leaf
-            # whose only "content" was the blank-page image just dropped. An
-            # empty body is not merely ugly: ebooklib parses every page when it
-            # writes the spine, and an empty document raises there, taking the
-            # whole build down at the last step.
+            # ebooklib raises on an empty document when writing the spine.
             body = f'<p class="blank">[blank page {i + 1}]</p>'
 
-        # No language of its own: ebooklib then writes the book's, which is
-        # what --lang set. Every page used to say "en" whatever the book said.
+        # No language of its own: ebooklib writes the book's (--lang).
         ch = epub.EpubHtml(title=f"Page {i + 1}", file_name=f"page_{i:04d}.xhtml")
         ch.content = f"<html><body>{body}</body></html>"
         if f'xmlns="{MATHML_NS}"' in body:
-            # the package says which documents hold MathML (EPUB 3.3,
-            # the "mathml" property); binding carries it to the chapter
+            # EPUB 3.3 requires the "mathml" property; binding carries it
             ch.properties.append("mathml")
         book.add_item(ch)
         chapters.append(ch)
 
-    # The book's own contents, pointed at the right pages via the folios. A
-    # flat list of "Page N" names most cases; where the printed contents page
-    # parsed and the folio map holds, the reader gets the chapters the book
-    # itself declares, with the second half's numbered entries nested beneath.
+    # The nav: the printed contents placed via the folios where it parsed,
+    # with numbered entries beneath; else the fallbacks below.
     kept = [i for i in range(len(bodies)) if i not in dropped]
     pos_of = {orig: k for k, orig in enumerate(kept)}
     toc_built = None
     if folios is not None:
-        # one placement drives BOTH consumers — link_notes' chapter_starts
-        # earlier and this nav — instead of two calls that could silently
-        # diverge as bodies mutate between them (C6)
+        # the same placement link_notes used
         placed, toc_pages = placed_and_pages
         mk_link = lambda href, title, uid: epub.Link(href, title, uid)
         mk_sect = lambda title, href: (epub.Section(title, href=href)
@@ -1226,13 +989,10 @@ def build_epub(
         links, verified, missed, resolved = nav_from_placed(
             placed, pos_of, kept, bodies, toc_pages,
             make_link=mk_link, make_section=mk_sect)
-        # The margins as a check on the parse, not only a fallback for its
-        # absence — judged against the RESOLVED placements, after every
-        # title hunt has settled, because before it a folio-less contents
-        # looks entirely unplaced. Local copy: the shared placement drives
-        # the note linker too, and the merge is a nav decision. Merging
-        # rebuilds the nav once more from the settled targets; the second
-        # pass has nothing left to hunt.
+        # Running-head chapters the contents missed are merged in, judged
+        # against the resolved placements (before the title hunt a folio-less
+        # contents looks unplaced). A local copy: the shared placement is not
+        # changed.
         missing_ch = (furniture_absent_from_contents(resolved, furn_chapters,
                                                      pos_of)
                       if furn_chapters else [])
@@ -1252,10 +1012,8 @@ def build_epub(
                   f"{verified} title-verified, {missed} unplaced"
                   + (f", {len(entries)} numbered entries" if entries else ""))
     if toc_built and furn_chapters:
-        # The printed contents is the book's own declaration and outranks an
-        # inference from its margins — so a small disagreement is reported
-        # and left alone. A parse that missed half of what the heads
-        # describe has failed, and those chapters were merged in above.
+        # The contents outranks the running heads; only a parse that missed
+        # much was merged into above.
         print(f"    running heads independently describe "
               f"{len(furn_chapters)} chapter(s)")
         if n_merged:
@@ -1279,20 +1037,15 @@ def build_epub(
               f"{furn_stats['refused']}")
 
     if not toc_built and len(label_heads) >= 4:
-        # The layout model NAMED the book's headings; after the running-head
-        # strip and the digit filter (markers masquerade as SectionHeader),
-        # what survives is the book's own skeleton — measured 107 distinct
-        # real heads on one book. Top rank becomes chapters, deeper ranks
-        # nest beneath the chapter they follow.
+        # The layout's heading labels: top rank becomes chapters, deeper
+        # ranks nest under the chapter before them.
         top = min(r for _, r, _ in label_heads)
         outline = []
         lh_id = iter(range(10 ** 9))
         for pg, r, t in label_heads:
             if pg not in pos_of:
                 continue
-            # one monotonic counter: pg repeats when a page carries two
-            # heads and len(outline) freezes for non-top ranks — the old
-            # pair shipped duplicate ids (C1)
+            # one counter, so ids stay unique when a page has two heads
             link = epub.Link(f"page_{pg:04d}.xhtml", t,
                              f"lh{next(lh_id)}-{pg}")
             if r == top or not outline:
@@ -1311,9 +1064,6 @@ def build_epub(
               f"{sorted(toc_label_pages)[:4]} as a printed contents the "
               f"parser did not use")
     if not toc_built:
-        # No printed contents parsed. Before falling back to a list of pages —
-        # which is not a table of contents, and which the page list now
-        # provides properly anyway — ask the book where its chapters start.
         heads = [(i, t) for i, t in chapter_head_contents(bodies)
                  if i in pos_of]
         if heads:
@@ -1324,10 +1074,6 @@ def build_epub(
     book.toc = tuple(toc_built) if toc_built else tuple(chapters)
 
     if cover_spec == "auto":
-        # A cover is an image with nearly nothing to say in words. The first
-        # page of every book done so far — two cloth covers, two cover arts —
-        # passes both halves of that; a book that opens straight into prose
-        # fails the word test and gets no cover rather than a wall of text.
         first = kept[0] if kept else None
         cover_spec = None
         if first is not None and len(texts[first].split()) < 25:
@@ -1350,13 +1096,8 @@ def build_epub(
               f"tesseract and rebuild to have either checked.")
     restored = len(_read_pages_resiliently.restored)
     if restored:
-        # One page the reader could not manage is a page; a hundred of them
-        # is a failed run wearing a finished run's clothes. The restores are
-        # a publisher's text layer laid down as one paragraph each — no
-        # headings, no note markers, no reference or index entries — so a
-        # book mostly made of them has lost its structure whatever its word
-        # count says. None of them was cached, so a rebuild will read those
-        # pages again; what this line exists to say is that it MUST.
+        # Restored pages are flat text-layer paragraphs and are not cached.
+        # Many of them means the recognition server failed: say to rebuild.
         share = restored / max(1, len(page_paths))
         print(f"  [!] {restored} page(s) could not be read and were restored "
               f"from their own text layer — flat text, no structure."
@@ -1366,17 +1107,8 @@ def build_epub(
                  " Nothing was cached for them; a rebuild will retry."))
 
 
-# A page that is kept, and came through with nothing on it, was printed as
-# "[blank page N]". Most such pages are blank. One on the shelf is not: a
-# handwritten note reproduced in The Knights of Industry, which no reader
-# could make words of, and which shipped as a blank page where the facsimile
-# was the whole point of the leaf. What could not be read can still be shown.
-#
-# The floor is the ink of a page of text and not of that note. Of 348 pages
-# with forty words or more, sampled from 75 books, the least inked measures
-# 0.011; of the shelf's 171 kept pages with under five words, the part
-# titles and dedications reach 0.013 and the genuinely empty ones 0.003. The
-# note measures 0.138, which is the median of a full page of prose.
+# A kept page nothing was read from, with this much ink (above part titles
+# and dedications), is shown as a picture of itself rather than as blank.
 UNREAD_PAGE_INK = 0.02
 
 
@@ -1384,8 +1116,9 @@ _PAGE_MARKS = re.compile(r'(?:\s*<span epub:type="pagebreak"[^>]*>\s*</span>)*\s
 
 
 def _page_as_itself(book, page_path: str, i: int) -> str:
-    """The body for a page nothing was read from: a picture of the page, if
-    there is as much ink on it as a page of text carries; else nothing."""
+    """The body for a page nothing was read from: a picture of the page if
+    it has UNREAD_PAGE_INK, else nothing."""
+
     from ebooklib import epub
     ink = _page_core_ink(page_path)
     if ink is None or ink < UNREAD_PAGE_INK:

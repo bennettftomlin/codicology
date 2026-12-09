@@ -1,14 +1,7 @@
 """
-The toolbar action: OCR PDF.
-
-Select a book with a PDF, press the button, answer the pre-flight dialog,
-and the conversion runs as a Calibre job — live progress, viewable log,
-working cancel. On success the EPUB is added to the book and verify's
-verdict is reported, loudly when it is bad.
-
-Phase 1 scope: one book at a time, environment supplied by hand (the
-configured path or a probe of the usual places). The setup wizard and
-batch queueing are Phase 2.
+The toolbar action, OCR PDF: a pre-flight dialog, then the conversion as a
+Calibre job. On success the EPUB is added to the book and verify's verdict
+reported. One book at a time.
 """
 import os
 import shlex
@@ -32,14 +25,12 @@ class CodicologyOCRAction(InterfaceAction):
     action_type = 'current'
 
     def genesis(self):
-        # get_icons is injected into the plugin namespace by Calibre's
-        # loader — a bare name, undefined outside a running Calibre.
+        # get_icons is injected by Calibre's loader
         icon = get_icons('images/icon.png')          # noqa: F821
         if icon:
             self.qaction.setIcon(icon)
-        # triggered(bool) would deliver its checked=False into start's first
-        # optional parameter, silently forcing the adjudicate checkbox off
-        # on every toolbar click; the lambda swallows the signal's bool
+        # the lambda swallows triggered's bool, which would otherwise land
+        # in start's first optional parameter
         self.qaction.triggered.connect(lambda checked=False: self.start())
         from qt.core import QMenu
         self.menu = QMenu(self.gui)
@@ -48,10 +39,8 @@ class CodicologyOCRAction(InterfaceAction):
         self.qaction.setMenu(self.menu)
 
     def import_decisions(self):
-        """The other half of the review loop: the sheet's exported
-        decisions land beside the cache where every future rebuild finds
-        them — and the rebuild is offered on the spot, so the corrections
-        do not wait for the user to remember."""
+        """File a review sheet's exported decisions beside the cache, where
+        every rebuild finds them, and offer the rebuild at once."""
         import json
         import shutil
         from qt.core import QFileDialog
@@ -91,8 +80,7 @@ class CodicologyOCRAction(InterfaceAction):
             return error_dialog(self.gui, 'Not a decisions file',
                                 'That file does not look like a review '
                                 "sheet's exported decisions.", show=True)
-        # a decisions file knows which record it came from; importing it
-        # onto the wrong book applies corrections at the wrong sites
+        # a decisions file names its record: ask before it goes on another book
         expected = os.path.basename(report)[:-len('.json')]
         claimed = data.get('name', '')
         if claimed and claimed != expected:
@@ -103,9 +91,8 @@ class CodicologyOCRAction(InterfaceAction):
                     f'Import it here anyway?'):
                 return
         os.makedirs(os.path.dirname(target), exist_ok=True)
-        # codicology files it, so that a second round of review is kept
-        # beside the first instead of replacing it; an older codicology
-        # has no such verb, and the file is copied as it always was
+        # codicology files it so earlier rounds are kept; an older one has
+        # no such verb, and the file is copied
         exe = env.resolve_codicology()
         filed = env.file_decisions(exe, src, target) if exe else None
         if filed is None:
@@ -125,14 +112,12 @@ class CodicologyOCRAction(InterfaceAction):
                 f'{n_rows} correction(s) imported for "{title}"{note}.\n\n'
                 f'Rebuild now to apply them? They are also applied '
                 f'automatically on any later rebuild.'):
-            # the record was made before this review; making it again
-            # would spend the same minutes to say the same thing
+            # the existing record still describes this text
             self.start(adjudicate=False)
 
     def _open_sheet(self, path):
-        """Hand the sheet to the browser. Its decisions live in the
-        browser's own storage, so it must open as a real file:// page —
-        Calibre's internal viewer would give it nowhere to remember."""
+        """Open the sheet in the browser as a file:// page: its decisions
+        live in the browser's storage."""
         try:
             from calibre.gui2 import open_local_file
             open_local_file(path)
@@ -156,15 +141,11 @@ class CodicologyOCRAction(InterfaceAction):
                                 'This book has no PDF format for '
                                 'codicology to read.', show=True)
 
-        # One book at a time. Two conversions running together fight over
-        # the same inference server, and the loser's pages come back empty
-        # — which is indistinguishable from a blank leaf until a whole
-        # book has been read wrong.
+        # One book at a time: two conversions on one inference server get
+        # empty pages, indistinguishable from blank leaves.
         if getattr(self, '_running', None):
-            # A stopped job holds the guard until its child tree is down,
-            # which is seconds, not forever — but "still being read" would
-            # be a lie about a job the user has already stopped, and the
-            # last thing they need is to doubt that Stop worked.
+            # a stopped job holds the guard for seconds while its children
+            # exit; say so rather than "still being read"
             job = getattr(self, '_job', None)
             stopping = job is not None and job.killed
             return error_dialog(
@@ -189,8 +170,7 @@ class CodicologyOCRAction(InterfaceAction):
                 'environment, then point the plugin at it: Preferences → '
                 'Plugins → Codicology OCR → Customize.', show=True)
 
-        # The cheap gate before an expensive job. Doctor knows what the
-        # pipeline needs; the plugin only relays its reasons.
+        # Doctor decides readiness; the plugin relays its reasons.
         doctor = env.quick_doctor(exe)
         if doctor is not None and not doctor.get('ok', False):
             problems = '\n'.join('• ' + p for p in doctor.get('problems', []))
@@ -241,10 +221,7 @@ class CodicologyOCRAction(InterfaceAction):
         if opts['extra_flags']:
             argv += shlex.split(opts['extra_flags'])
 
-        # Decisions exported from a review sheet, placed beside the cache,
-        # are a durable input: every rebuild reapplies them before the
-        # linkers run. Stale sites are reported in the build log, not
-        # guessed at.
+        # decisions beside the cache are reapplied on every rebuild
         report_path = cache.rsplit('.ocr.gz', 1)[0] + '-disputes.json'
         decisions_path = report_path[:-len('.json')] + '.decisions.json'
         if os.path.exists(decisions_path):
@@ -252,8 +229,7 @@ class CodicologyOCRAction(InterfaceAction):
 
         verify_argv = ([exe, 'verify', out.name, pdf]
                        if prefs['verify_after_build'] else None)
-        # The dispute record lands beside the OCR cache, named by the book,
-        # so re-running a conversion refreshes it in place.
+        # the dispute record sits beside the cache; a rerun refreshes it
         adjudicate_argv = ([exe, 'adjudicate', out.name, pdf,
                             '--report', report_path]
                            if opts.get('adjudicate') else None)
@@ -280,23 +256,9 @@ class CodicologyOCRAction(InterfaceAction):
 
     def _work(self, *args, **kwargs):
         """convert_worker, with the guard released when the work stops.
-
-        Calibre does not call a ThreadedJob's completion callback when the
-        user stops the job — its own docstring says so — and since kill()
-        also drops the job's log, the worker thread dies on an assertion
-        inside start_work before it could reach the callback anyway. So
-        finished() never ran after a Stop, self._running kept the title of
-        a job that was already dead, and every later conversion was
-        refused with "a conversion is already running" for the life of the
-        session: the user had to quit Calibre and reopen it.
-
-        Releasing it here instead, in the worker thread, is what makes the
-        release honest as well as certain. The guard exists to keep two
-        conversions off one inference server, and this runs only once the
-        work has actually stopped — runner.run does not return until the
-        child process tree is gone, and a stopped stage takes its own
-        child down before returning too.
-        """
+        Released here, not in finished(): Calibre never calls a stopped
+        ThreadedJob's callback. Safe, since runner returns only once the
+        child process tree is gone."""
         try:
             return convert_worker(*args, **kwargs)
         finally:
@@ -317,8 +279,7 @@ class CodicologyOCRAction(InterfaceAction):
                 self.gui.status_bar.show_message('Codicology: cancelled.',
                                                  5000)
                 return
-            # gui.job_exception is calibre's own failed-job dialog (verified
-            # present in the 9.13 bundle; the JobManager has no dialog API)
+            # calibre's own failed-job dialog; JobManager has no dialog API
             return self.gui.job_exception(
                 job, dialog_title='Codicology job failed')
 
@@ -336,8 +297,7 @@ class CodicologyOCRAction(InterfaceAction):
                 pass
         self.gui.library_view.model().refresh_ids((book_id,))
 
-        # What the build flagged, shown wherever the completion lands. A
-        # warning that lives only in the job log is a warning nobody sees.
+        # what the build flagged with [!], shown however it completes
         warns = result.get('warnings') or []
         warn_note = ''
         if warns:
@@ -372,9 +332,7 @@ class CodicologyOCRAction(InterfaceAction):
                     f'(exit {adj["rc"]}).',
                     det_msg=adj['output'], show=True)
             elif n_disp:
-                # Opened before the dialog blocks: the sheet is the thing
-                # worth looking at, and a sheet that waits for a click on
-                # an OK button is a sheet that gets forgotten.
+                # opened before the dialog blocks
                 if sheet and prefs['open_review_sheet']:
                     self._open_sheet(sheet)
                 info_dialog(

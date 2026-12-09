@@ -1,9 +1,6 @@
-"""The reading half of a build: each page read (from the cache where it was
-read before, by the recogniser otherwise, with an empty reading of an inked
-page read again and never cached), guarded, its figures taken, and handed
-to the assembly half as a model.Page of blocks with the string rendered
-from them. A two-page sheet's sideways page is turned here once it has
-been read as it lies.
+"""The reading half of a build: each page read (from the cache, or by the
+recogniser), guarded, its figures taken, and returned as model.Page blocks.
+A two-page sheet's sideways page is turned here after a first reading.
 """
 from __future__ import annotations
 
@@ -32,29 +29,16 @@ def demote_mislabelled_heads(items: "list[PageItem]",
                              page_name: str = "") -> "list[PageItem]":
     """Return items with a mislabelled section heading restored to the body.
 
-    The layout pass sometimes labels a section's display heading as page
-    furniture — measured once on a notes section whose FOOTNOTES sat at the
-    top of a column, exactly where a running head lives; the label read
-    clean text at 99.6% confidence and the body silently lost the heading,
-    which unlinked half a chapter's notes and cross-linked the rest by
-    position. The demotion demands page-local evidence: the text must BE a
-    notes heading and the same page must carry the section's own first
-    numbered entry. Any other furniture that carries a full line of words
-    is only reported — visibility, not guesswork — because a true running
-    head repeated across a section must stay out of the body.
+    A furniture-labelled notes heading is demoted only when the same page
+    carries the section's first numbered entry. Other furniture holding a
+    full line of words is only reported: a true running head must stay out.
     """
     has_entry = any(not j.is_furniture and j.html
                     and re.search(r"(?:^|>)\s*1\.\s", j.html)
                     for j in items)
-    # A page that already shows a heading has lost nothing, and the demotion
-    # exists only to restore what was lost. Without this, every CONTINUATION
-    # page of a multi-chapter notes section qualifies — a new chapter's notes
-    # open with "1." there, so the entry test passes — and the running head
-    # printed at the top of every page of the section is copied into the body
-    # beside the group head that was never missing. Thirty such demotions on
-    # the shelf, in seven books, every one of them on a page carrying its own
-    # head ("IV. Collaboration", "CHAPTER 2"); three of one book's reached
-    # the table of contents.
+    # A page that already shows a heading has lost nothing. Without this, a
+    # notes section's running head is copied into the body on every page
+    # where a new chapter's notes open with "1.".
     has_head = any(not j.is_furniture and j.html
                    and (j.label == "SectionHeader"
                         or re.match(r"\s*<h[1-6]", j.html))
@@ -78,8 +62,7 @@ def demote_mislabelled_heads(items: "list[PageItem]",
     return out
 
 
-# A block closed, and then content that is not a block. Cheap enough to run
-# over every cached fragment in a book; true for 137 of 123,377.
+# A block closed, and then content that is not a block.
 _CLOSED_EARLY = re.compile(
     r"</(?:p|h[1-6]|li|blockquote|figcaption)>\s*"
     r"(?!<(?:p|h[1-6]|li|ul|ol|table|div|figure|blockquote|pre|hr)\b)(?=\S)")
@@ -94,16 +77,8 @@ _OPENS_ON_A_BLOCK = re.compile(
 def refold_cached_fragments(items: "list[PageItem]") -> "list[PageItem]":
     """Fold loose inline content in fragments that predate the repair.
 
-    The cache stores each fragment ALREADY converted, so a warm rebuild
-    never passes back through _to_xhtml — and a repair made there alone
-    would reach only freshly OCR'd books, which is no book anyone rebuilds.
-    This was not a guess: the first attempt shipped the fold in _to_xhtml,
-    eleven books were rebuilt from warm caches, and every one came back
-    byte-identical.
-
-    Re-running the conversion is what repairs it, so the fragment takes
-    exactly the path a fresh reading would, and the cheap test above keeps
-    that to the handful of fragments that need it.
+    The cache stores fragments already converted, so a warm rebuild never
+    passes through _to_xhtml; re-running it here is what repairs them.
     """
     out = []
     for it in items:
@@ -117,14 +92,8 @@ def refold_cached_fragments(items: "list[PageItem]") -> "list[PageItem]":
 def route_form_blocks(items: "list[PageItem]") -> "tuple[list, int]":
     """Items with the layout's Form blocks kept out of the body.
 
-    A Form is a document facsimile — a death certificate, a printed
-    blank — not narrative: its fields read as prose beside the figure of
-    the document ("1. PLACE OF DEATH STATE OF TEXAS Brooks COUNTY OF…").
-    The layout pass labels it, so the routing is a label, not a guess.
-    Its text is not lost: the PDF text layer collects items on its own
-    path and keeps every block, so the facsimile stays searchable where
-    the document actually is. A Form item carrying a figure keeps the
-    figure. Measured on the shelf: two books carry the class at all.
+    A Form is a document facsimile whose fields would read as prose. Its
+    text stays in the PDF text layer; a Form carrying a figure keeps it.
     """
     out, dropped = [], 0
     for it in items:
@@ -135,10 +104,8 @@ def route_form_blocks(items: "list[PageItem]") -> "tuple[list, int]":
     return out, dropped
 
 
-# A superscript marker the layout orphaned into its own block stands exactly
-# one text line tall. Measured on eagle's 274 specimens: markers 0.019-0.020
-# of page height, the shortest multi-line text block 0.038 — this sits in
-# the gap. A display chapter numeral is several times taller.
+# A superscript marker orphaned into its own block stands one text line tall
+# (fraction of page height); multi-line blocks and display numerals are taller.
 MARKER_BLOCK_MAX_H = 0.03
 
 
@@ -150,10 +117,9 @@ _LIST_FOOT = re.compile(r"<li\b[^>]*>\s*(?:<sup>\s*)?(\d{1,3})[.)]?\s*(?:</sup>\
 
 
 def _list_feet(items: "list[PageItem]", i: int) -> bool:
-    """Whether item i is the page's feet set as a list: the last block of the
-    page, labelled ListGroup, every item of it opening with a number, and
-    the first of those numbers raised in the prose above it (Disturbing
-    Times sets every chapter's feet so, and fifty of them went unlinked)."""
+    """Whether item i is the page's feet set as a list: the page's last
+    block, a ListGroup whose every item opens with a number, and those
+    numbers raised in the prose above it."""
     item = items[i]
     if item.label != "ListGroup" or not item.html or any(
             it.label == "Footnote" for it in items):
@@ -165,8 +131,7 @@ def _list_feet(items: "list[PageItem]", i: int) -> bool:
     marks = _LIST_FOOT.findall(item.html)
     if not lis or len(marks) != len(lis) or any("<hr" in (it.html or "") for it in items):
         return False
-    # not a list under its own head: a notes section's chapter ("Chapter 4"),
-    # a table's "Notes:"
+    # not a list under its own head: a notes chapter, a table's "Notes:"
     before = [it for it in items[:i] if not it.is_furniture and it.html]
     if not before or before[-1].label == "SectionHeader" \
             or _strip_tags(before[-1].html).strip().endswith(":"):
@@ -178,11 +143,9 @@ def _list_feet(items: "list[PageItem]", i: int) -> bool:
 
 
 def _table_note(items: "list[PageItem]", i: int) -> bool:
-    """Whether item i is one of a table's own notes: a block labelled
-    Footnote in the run of such blocks set straight under a table, where
-    the page's prose goes on after the run, or the table itself holds the
-    call of the run's first note (a table's notes at the foot of its page:
-    The Modern Corporation p106)."""
+    """Whether item i is one of a table's own notes: a Footnote block in the
+    run straight under a table, where prose follows the run or the table
+    holds the call of the run's first note."""
     if items[i].label != "Footnote":
         return False
     j = i - 1
@@ -212,36 +175,20 @@ def reattach_orphan_markers(items: list, furn_numbers: set,
     """
     Sort a page's standalone digit blocks into markers and phantoms.
 
-    The layout model does two different things that look identical in the
-    markup. Sometimes it segments a real superscript marker into its own
-    block — recognition renders <p>2</p> because block-internally there is
-    nothing to be superscript to. And sometimes it invents a tiny block
-    over ordinary prose that recognition then "reads" as a small digit —
-    eagle carried 220 of those, verified against the ink: the boxed regions
-    hold body text and no standalone digit at all. Fabrication at the
-    block level, below every page-level guard's sightline.
+    The layout both splits real superscript markers into their own blocks
+    and invents tiny blocks over prose that read as a digit; geometry cannot
+    tell them apart. The marker sequence can: a real orphan continues the
+    inline markers (last + 1) or opens a chapter (a 1 followed by 2). Fits
+    are reattached to the preceding prose; misfits are suppressed.
 
-    Geometry cannot separate the two — both stand one line tall. What
-    separates them is the marker SEQUENCE: a real orphan continues the
-    inline markers (last seen + 1) or opens a chapter (a 1 whose next
-    inline marker is 2). A phantom fits nowhere, because it was never part
-    of any sequence. Fits are reattached to the preceding prose; misfits
-    are suppressed and counted, never shipped as the stray digits they
-    have been.
-
-    On a typeset page the PDF's own text can say more. A misfit whose box
-    holds exactly that number in the PDF, set at the page's body size, is
-    neither a phantom nor a raised call: it is a figure the page prints on
-    its own line, such as a page reference in a table column (Where There Is
-    No Doctor p. 48 lost six of them). It is left where it stands.
-    `body_text_in` gives that text, from typeset_body_size_text_in.
+    `body_text_in` (from typeset_body_size_text_in) spares a misfit the PDF
+    prints at body size on its own line, such as a page reference.
 
     Returns (reattached, suppressed).
     """
     if seq_state is None:
         seq_state = {"last": None}
     reattached = suppressed = 0
-    # inline markers on this page, in order, for lookahead and tracking
     inline_positions = []
     for idx, it in enumerate(items):
         if it.html and it.figure is None:
@@ -262,7 +209,6 @@ def reattach_orphan_markers(items: list, furn_numbers: set,
                 and re.sub(r"\s+", "", body_text_in(it.box)) == t:
             continue    # printed on its own line at body size: keep it
         val = int(t)
-        # advance last-seen over inline markers that precede this block
         for idx, n in inline_positions:
             if idx < i:
                 seq_state["last"] = n
@@ -286,20 +232,15 @@ def reattach_orphan_markers(items: list, furn_numbers: set,
             suppressed += 1
     if reattached or suppressed:
         items[:] = [x for x in items if x.html or x.figure is not None]
-    # the next page's fit test continues from this page's HIGHEST marker,
-    # not its last in reading order — a trailing backward re-citation
-    # ("16, 17, 2, 18" is real in this material) would otherwise reset the
-    # sequence and suppress the next page's genuine marker as a phantom
+    # The next page continues from this page's highest marker, not its last:
+    # a trailing backward re-citation would otherwise reset the sequence.
     if inline_positions:
         seq_state["last"] = max(n for _, n in inline_positions)
     return reattached, suppressed
 
 
 class ReadPages(NamedTuple):
-    """Everything the reading half of a build produces: the text of every
-    page, the figures already added to the book, and the counters the
-    report speaks from. build_epub's assembly half consumes exactly this,
-    and nothing else crosses the boundary (S4)."""
+    """Everything the reading half of a build hands to the assembly half."""
     bodies: list
     page_figures: list
     figure_data: dict
@@ -317,11 +258,8 @@ class ReadPages(NamedTuple):
 
 
 def _read_pages(page_paths, backend, cache, book, strip_furniture) -> ReadPages:
-    """The OCR-reading half of a build, extracted from build_epub so the
-    two jobs that shared one 790-line function can be reasoned about — and
-    driven by tests — separately. Figures are added to the passed book as
-    they are met, exactly as before; the assembly half receives the rest
-    as a bundle."""
+    """The OCR-reading half of a build. Figures are added to `book` as they
+    are met; the rest is returned for the assembly half."""
     from ebooklib import epub
     warmed = False           # the backend has proved it can read
     _read_pages_resiliently.silent.clear()      # a run belongs to one book
@@ -379,9 +317,8 @@ def _read_pages(page_paths, backend, cache, book, strip_furniture) -> ReadPages:
             item.figure.close()
             return f"<p>{caption.html}</p>" if caption is not None else ""
         if not figure_has_content(item.figure):
-            # A blank leaf the layout pass boxed for want of anything else to
-            # call it. Its caption, if any, is still worth keeping: a plate's
-            # caption sometimes sits on the facing blank.
+            # A blank leaf the layout boxed. Its caption is still kept: a
+            # plate's caption sometimes sits on the facing blank.
             n_blank_figures += 1
             item.figure.close()
             return f"<p>{caption.html}</p>" if caption is not None else ""
@@ -401,13 +338,10 @@ def _read_pages(page_paths, backend, cache, book, strip_furniture) -> ReadPages:
                     except Exception:
                         pass
 
-        # Encoded on another thread while the pages go on being assembled:
-        # Pillow lets go of the interpreter while it compresses, and this
-        # was 54 of a 104 second rebuild, one figure at a time. Whether a
-        # figure ends as PNG or JPEG is not known until it is done, so the
-        # page is written with a stand-in for the file's name and
-        # settle_figures puts the real one in. No more are left waiting
-        # than the encoders can hold: a plate is tens of megabytes open.
+        # Encoded on other threads (Pillow releases the GIL). The format is
+        # unknown until done, so the page holds a stand-in name that
+        # settle_figures replaces. Pending jobs are capped: a plate is tens
+        # of megabytes open.
         while sum(1 for _, job in encoding if not job.done()) \
                 >= 2 * FIGURE_ENCODERS:
             next(job for _, job in encoding if not job.done()).result()
@@ -416,16 +350,13 @@ def _read_pages(page_paths, backend, cache, book, strip_furniture) -> ReadPages:
         current_figures.append(name)
         n_figures += 1
 
-        # A page shown as itself says so, in the words a page nothing was
-        # read from already uses: it is what a reader who cannot see the
-        # picture is told, and what verify knows such a page by.
+        # verify recognises a page shown as itself by this alt text.
         alt = f"Page {nonlocal_page_i[0] + 1}, as printed" \
             if item.whole_page else "Figure"
         img_tag = f'<img src="{name}" alt="{alt}" style="max-width:100%"/>'
         if caption is None:
             return f"<figure>{img_tag}</figure>"
-        # figcaption is valid as either the first or last child, so keep it on the
-        # side the printed page had it.
+        # Keep the caption on the side the printed page had it.
         cap = f"<figcaption>{caption.html}</figcaption>"
         return f"<figure>{cap}{img_tag}</figure>" if caption_first \
             else f"<figure>{img_tag}{cap}</figure>"
@@ -439,10 +370,8 @@ def _read_pages(page_paths, backend, cache, book, strip_furniture) -> ReadPages:
         fresh: dict[str, list[PageItem]] = {}
         if unseen:
             if not warmed:
-                # The first page this run must read for itself. Before its
-                # answer is believed — or cached — make the backend prove it
-                # can read at all, because a silent empty is how a cold
-                # server blanks a book.
+                # Make the backend prove it can read before its first answer
+                # is believed or cached: a cold server returns silent empties.
                 why = warm_backend(backend)
                 if why is not None:
                     sys.exit(
@@ -540,10 +469,8 @@ def _read_pages(page_paths, backend, cache, book, strip_furniture) -> ReadPages:
             _ink = _page_core_ink(path) if _unsure is not None else None
             if _unsure is not None and _ink is not None \
                     and _ink < PHANTOM_CORE_INK:
-                # Words nobody vouches for on paper that holds no ink: the
-                # ghost of the leaf behind, read as a page (Citadel of Sin,
-                # a blank verso that came back as thirty-eight words). There
-                # is nothing to show a picture of.
+                # Unvouched words on paper with no ink: the leaf behind, read
+                # through. There is nothing to picture.
                 _n = sum(len(_strip_tags(it.html).split()) for it in items
                          if it.html and not it.is_furniture)
                 items = [it for it in items if it.is_furniture]
@@ -605,9 +532,8 @@ def _read_pages(page_paths, backend, cache, book, strip_furniture) -> ReadPages:
 
             def figure_block(fig: PageItem, cap: "PageItem | None",
                              caption_first: bool) -> None:
-                """The figure, with its caption, as one block; its caption
-                alone where the figure is not worth keeping; nothing where
-                neither is."""
+                """The figure and caption as one block; the caption alone if
+                the figure is not worth keeping; else nothing."""
                 html_ = emit_figure(fig, cap, caption_first=caption_first)
                 if html_.startswith("<figure>"):
                     page.blocks.append(Block.of(
@@ -636,22 +562,9 @@ def _read_pages(page_paths, backend, cache, book, strip_furniture) -> ReadPages:
                         i += 1
                     continue
 
-                # The layout model's own word for a block outranks the shape
-                # heuristics downstream — where a label exists. A page whose
-                # feet the model has NAMED but whose printed rule the
-                # recogniser did not draw gets its boundary here: the <hr/>
-                # the foot linker keys on, synthesised from the label. Seven
-                # pages of When Protest Becomes Crime needed exactly this and
-                # got a trailing-run heuristic instead; the label is the
-                # primary witness, the heuristic stays as the fallback for
-                # every cache written before labels were kept.
-                #
-                # A table's own notes are not the page's feet: notes the layout
-                # also calls Footnote, set straight under the table with the
-                # page's prose going on below them. The rule drawn above them
-                # cut the table from its notes and made the prose beneath part
-                # of the foot, and neither the table's notes nor the page's
-                # linked (The Modern Corporation, some forty tables). The rule
+                # The layout's Footnote label outranks shape heuristics: draw
+                # the <hr/> the foot linker keys on where the recogniser did
+                # not. A table's own notes are not the page's feet; the rule
                 # goes above the page's own feet instead.
                 if (item.label == "Footnote" or _list_feet(items, i)) \
                         and "<hr/>" not in page.render() \
@@ -691,10 +604,8 @@ def turn_sideways_bodies(page_paths: list, cache: "OCRCache | None",
                          backend) -> list:
     """Turn the body of each page noted sideways (see TURN_MIN_CONFIDENCE),
     from its first reading as it lies, and put the turned sheet in its
-    place in `page_paths`. Returns the pages turned, by index.
-
-    The first reading is the cache's, or one made now; with --cache-only
-    and none in the cache the page is left, and refused with the rest."""
+    place in `page_paths`. Returns the pages turned, by index. With
+    --cache-only and no cached reading, the page is left."""
     turned = []
     for k, path in enumerate(page_paths):
         try:
@@ -732,9 +643,8 @@ def turn_sideways_bodies(page_paths: list, cache: "OCRCache | None",
         for side in (".source.json", ".layer.txt"):
             if target != path and os.path.exists(path + side):
                 os.replace(path + side, target + side)
-        # The turned sheet is the page and nothing else, as a facsimile is,
-        # and it no longer stands where the PDF draws it: nothing may be
-        # asked of the PDF by position on it.
+        # The turned sheet is a facsimile: nothing may be asked of the PDF
+        # by position on it.
         src.update(turned={**how, "furniture": len(furniture)}, facsimile=True)
         with open(target + ".source.json", "w", encoding="utf-8") as fh:
             json.dump(src, fh)
@@ -750,18 +660,9 @@ def turn_sideways_bodies(page_paths: list, cache: "OCRCache | None",
 def warm_backend(backend) -> "str | None":
     """Prove the recogniser is serving before any of its answers are kept.
 
-    Surya does not raise when its inference server is absent, still waking,
-    or speaking a different protocol — it returns an EMPTY result, which is
-    indistinguishable from a blank page. One run measured 1,536 such errors
-    and blanked 191 of 197 pages; a single cold page is enough to lose a
-    plate. So the first time a page must be read live, one synthetic page
-    carrying known words goes through first: a backend that cannot read
-    that cannot read anything, and the run stops rather than writing
-    emptiness into a book.
-
-    Only surya is probed. It is the backend with this failure mode, the
-    others raise like ordinary code, and probing would cost a test double a
-    scripted page it was never written to supply.
+    Surya returns an empty result, not an error, when its server is absent
+    or waking, so a synthetic page of known words is read first. Only surya
+    is probed: the other backends raise.
 
     Returns None when the backend answers, or what came back instead.
     """
@@ -784,25 +685,12 @@ def _read_pages_resiliently(paths: list[str], images: list,
                             ) -> "dict[str, list[PageItem]]":
     """
     One OCR round with a guard: an empty read of an inked page is a failed
-    call, not a blank page.
-
-    The inference server behind recognition fails transiently — measured once
-    at 1,536 errors in a run, which blanked 191 of 197 pages — and an empty
-    result written to the cache poisons every later build. Each empty-but-inked
-    page gets one solo retry, and nothing empty is cached unless the page
-    itself is genuinely blank.
+    call, not a blank page. It gets one solo retry, and nothing empty is
+    cached unless the page is genuinely blank.
     """
     def has_text(items):
-        """Whether the read produced anything the book is made of.
-
-        A picture counts. A plate, a map, a frontispiece has no words on it,
-        and judging such a page by its text alone calls a perfectly good
-        read a failure: it is retried on every build, never cached (an
-        "empty" read of an inked page is deliberately withheld), and re-read
-        live for ever after — so the one time the server is slow, the page
-        reads empty, ships no figure, and is dropped as blank. Two full-page
-        plates left a book that way.
-        """
+        """Whether the read produced anything the book is made of. A picture
+        counts, or a plate would never be cached."""
         return any((it.figure is not None
                     or (it.html and _strip_tags(it.html).strip()))
                    for it in items if not it.is_furniture)
@@ -819,29 +707,21 @@ def _read_pages_resiliently(paths: list[str], images: list,
     batch = backend.run_items(images)
     unread = [unread_blocks(k) for k in range(len(images))]
     for k, (path, img, items) in enumerate(zip(paths, images, batch)):
-        # Whether what we end up with came from the READER, or from the
-        # page's own layer because the reader failed. A restore is the right
-        # thing to ship and the wrong thing to keep: see the cache write.
+        # The result came from the page's own layer because the reader
+        # failed: shipped, never cached.
         provisional = False
-        # What of the reading to keep when the page itself cannot be read
-        # and its own text stands in: kept with that outcome, the page is
-        # served the same way by every later build (see the cache write).
+        # The outcome to cache when the page's own text stands in, so later
+        # builds are served the same way.
         keep: "list | None" = None
-        # The page came back without its words although words were sent to
-        # be read: the recogniser failed, whatever else it returned.
+        # Words were sent to be read and came back missing.
         silent = False
         if unread[k] and not has_words(items):
             retry = backend.run_items([img])[0]
             if has_words(retry):
                 items = retry
             else:
-                # Its pictures, and none of its text. A picture counts as a
-                # reading below, so such a page used to be kept and cached
-                # as one: Where There Is No Doctor shipped 64 pages as
-                # their drawings alone, 19,866 words gone, and every rebuild
-                # replayed them. The pictures are still worth having. The
-                # text comes from the page's own layer where there is one,
-                # and nothing is cached, so the page is read again.
+                # Pictures without text: keep the pictures, take the text from
+                # the page's own layer, and cache nothing so it is read again.
                 silent = provisional = True
                 restored = _native_layer_body(path)
                 if restored:
@@ -858,16 +738,10 @@ def _read_pages_resiliently(paths: list[str], images: list,
             if has_text(retry):
                 items = retry
             else:
-                # Nothing at all from a page with ink on it is the other
-                # way a recogniser that has stopped looks: not even the
-                # layout came back.
+                # Nothing at all from an inked page, not even the layout.
                 silent = True
-                # Twice empty on an inked page. On a scan that stays empty —
-                # honest, and rereadable later since nothing is cached. On a
-                # born-digital page the book's own text is at hand, and a
-                # blank leaf distinguishes itself: its layer holds only the
-                # watermark and folio, which the restorer strips, leaving
-                # nothing to restore. A page that had real words gets them.
+                # A scan stays empty and uncached. A born-digital page gets
+                # its own text; a blank leaf's layer restores to nothing.
                 restored = _native_layer_body(path)
                 if restored:
                     items, provisional = restored, True
@@ -875,30 +749,23 @@ def _read_pages_resiliently(paths: list[str], images: list,
                           f"twice — restored from the page's own "
                           f"born-digital text")
 
-        # …and the opposite failure: text where the page has none to give.
-        # Invented prose attributed to the author is worse than a page left
-        # unread, so this one refuses rather than guesses. A second reading
-        # decides: a real page reads back the same, a made-up one usually
-        # does not — and where it does, it is still looping, which shows.
+        # The opposite failure: text the page does not hold. A second reading
+        # decides: a real page reads back the same, an invented one usually
+        # does not.
         why = _looks_fabricated(items, img, path) \
             or _contradicts_layer(items, path)
         if why is None and not _layer_can_testify(path):
-            # No layer to bear witness — a photographed source. A classical
-            # OCR's silence on a page the model read paragraphs from is
-            # grounds for suspicion (it cannot invent, so on fabrication-
-            # prone pages it reads nothing), but never for conviction: it
-            # also goes silent on faint real pages. Suspicion means one
-            # re-read; the verdict belongs to stability, because every real
-            # page measured reads back the same and inventions mostly don't.
+            # No layer to testify. A classical OCR's silence where the model
+            # read paragraphs earns one re-read, not a verdict (it also goes
+            # silent on faint pages); stability decides.
             n_ours = len(re.findall(r"[a-z]{3,}", " ".join(
                 _strip_tags(it.html) for it in items
                 if it.html and not it.is_furniture).lower()))
             if n_ours >= LAYER_MIN_WORDS:
                 n_tess = witness._classical_word_count(path)
                 if n_tess is None:
-                    # The only witness this page had, and it is not here. The
-                    # page passes unexamined — which is the honest outcome,
-                    # but it must be counted and said, not simply skipped.
+                    # The only witness is missing: the page passes unexamined,
+                    # but is counted.
                     switches.UNWITNESSED["fabrication"] += 1
                 elif n_tess < 5:
                     second = backend.run_items([img])[0]
@@ -921,9 +788,7 @@ def _read_pages_resiliently(paths: list[str], images: list,
             why2 = _looks_fabricated(second, img, path) \
                 or _contradicts_layer(second, path)
             if why2 is None:
-                # A clean reading is the answer, however little it resembles
-                # the invented one it replaces — disagreement with a
-                # fabrication is expected, not evidence against the rescue.
+                # A clean second reading is the answer, however different.
                 items, why = second, None
             else:
                 why = (why if why == why2 else
@@ -941,10 +806,8 @@ def _read_pages_resiliently(paths: list[str], images: list,
                     _read_pages_resiliently.refused.append(path)
 
         out[path] = items
-        # Such a page is a hard page or a recogniser that has stopped, and
-        # only the recogniser can say which. It is asked at the first one
-        # of a run, and again at every third, before the book goes on being
-        # made of what it did not read.
+        # A hard page or a stopped recogniser: probe the backend at the first
+        # such page of a run and every SILENT_RUN after.
         if silent:
             run = _read_pages_resiliently.silent
             run.append(path)
@@ -968,37 +831,17 @@ def _read_pages_resiliently(paths: list[str], images: list,
         elif has_words(items):
             _read_pages_resiliently.silent.clear()
         if keep is not None and cache is not None:
-            # The reader read this page twice and both times told a story
-            # the page does not hold: it looped on itself, or read nothing
-            # like the page's own text. A recogniser gives a page the same
-            # reading every time, so asking again at every build only re-ran
-            # this, and the book could never be built from its cache: four
-            # on the shelf, for one such page each. A recogniser that
-            # answers with text is reading, so the outcome is kept — the
-            # page's own text standing in, or nothing where it has none —
-            # and served by every later build without asking.
-            #
-            # Not so a page that came back EMPTY. That is also what a
-            # recogniser failing on and off looks like, and one that passed
-            # its test page between two failures once left a book 64 pages
-            # of drawings without their text, replayed by every rebuild.
-            # Those stay unkept, and are read again.
+            # Read twice, wrong twice, with text: a working recogniser gives
+            # the same reading every time, so the outcome is kept and later
+            # builds need not ask. An empty read is not kept: that is also
+            # what an intermittently failing recogniser looks like.
             cache.put(path, keep, outcome="layer")
             print(f"    [~] {os.path.basename(path)}: remembered as a page the "
                   f"reader cannot give, so later builds need not ask again")
         elif provisional:
-            # The guard above already refuses to cache an EMPTY read, for
-            # exactly this reason — but a page restored from its own layer
-            # is not empty, so it walked past that guard into the cache.
-            # Two books were built that way on one day: the server behind
-            # recognition stopped answering at page 12 of one and page 92
-            # of the other, every page after it was restored, and the
-            # restores were kept as though they were readings. A layer
-            # restore is one paragraph of running text, so those books lost
-            # their headings, their note markers, their reference and index
-            # entries, and kept their running heads in the body — and no
-            # rebuild could recover, because the rebuild replayed the cache.
-            # A restore ships in THIS build and is never kept.
+            # A layer restore is not empty, so it passes the empty-read guard,
+            # but it is one paragraph without headings or markers. It ships in
+            # this build and is never cached.
             _read_pages_resiliently.restored.append(path)
         elif cache is not None:
             if has_text(items) or not figure_has_content(img):
@@ -1015,23 +858,6 @@ _read_pages_resiliently.restored = []
 _read_pages_resiliently.silent = []     # the run of pages now without text
 
 
-# A build used to finish whatever the recogniser did. Where There Is No
-# Doctor was built on a day the server behind recognition stopped answering
-# after page 119 of 503: 318 pages were laid down from the PDF's own text as
-# one paragraph each, 64 more kept their drawings and lost their words, the
-# build said so in one line at the end, and the book was installed.
-#
-# The first build to run under this was the repair of that book. Two hours
-# and forty minutes in, at page 492, the server stopped again. The build
-# stopped with it, and run again it read the eight pages that were left.
-#
-# It asked for the proof only after three such pages running, at first. The
-# same night a rebuild of The Knights of Industry met a server that was
-# refusing connections from its first live page. That book has two pages
-# its cache has never held, so two is all it read: one came back empty and
-# was dropped as blank, the page count fell by one, and the book's seven
-# reviewed corrections were refused as recorded against another count. The
-# proof is asked for at the first such page now.
 SILENT_RUN = 3          # in a run of such pages, how often the proof is asked
 
 
@@ -1040,11 +866,7 @@ def _collect_page_items(page_paths: list[str], backend: "OCRBackend",
                         cache_obj: "OCRCache | None" = None
                         ) -> list[list[PageItem]]:
     """Every page's items, through the same cache the EPUB build fills.
-
-    The instance is shared when the caller already loaded it: this cache
-    embeds every figure as base64, and re-parsing the whole gzip for the
-    --epub + --pdf-text-layer combo — the module docstring's own example —
-    was the single largest avoidable cost in that invocation (E6)."""
+    Pass `cache_obj` to share an already-loaded cache: loading is costly."""
     cache = cache_obj if cache_obj is not None else (
         OCRCache(ocr_cache, backend.name, getattr(backend, "langs", ["en"]))
         if ocr_cache else None)
@@ -1069,11 +891,8 @@ def _collect_page_items(page_paths: list[str], backend: "OCRBackend",
 def page_texts(page_paths: list[str], backend: "OCRBackend",
                ocr_cache: str | None = None) -> list[str]:
     """
-    The words on each page, through the same cache the EPUB build uses.
-
-    Sharing the cache is the whole point: reading the book is by far the slowest
-    thing here, and a caller that needs the text before deciding what to keep
-    would otherwise pay for it twice.
+    The words on each page, through the same cache the EPUB build uses, so
+    the book is read only once.
     """
     cache = OCRCache(ocr_cache, backend.name, getattr(backend, "langs", ["en"])) \
         if ocr_cache else None

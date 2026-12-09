@@ -1,5 +1,5 @@
-"""The back-of-book index bound to the pages it names: each page number in
-an entry becomes a link to the page that prints it.
+"""Back-of-book index linking: each page number in an entry becomes a link
+to the page that prints it.
 """
 from __future__ import annotations
 
@@ -8,29 +8,18 @@ from .citations import _outside_markup
 from .markup import _strip_tags
 
 
-# ── the index → the pages it names ───────────────────────────────────────────
-
 INDEX_HEAD = re.compile(r"<(h[1-3])[^>]*>\s*(?:<[^/][^>]*>\s*)*INDEX\s*"
                         r"(?:</[a-zA-Z]+>\s*)*</\1>", re.I)
 
 
-# An index that says its numbers are not pages is believed. Field manuals
-# print the warning outright — "Entries are by paragraph number" — and their
-# 10-71 designations would collide with the folio map's own encoding of
-# hyphenated page numbers if the warning were ignored.
+# An index that says its numbers are paragraphs, not pages, is believed.
 INDEX_NOT_PAGES = re.compile(r"\bby\s+paragraph|\bto\s+paragraph\s+numbers?",
                              re.I)
 
 
-# A page reference as an index prints one: a number, possibly a range with
-# either dash, possibly abbreviated ("167–8" means 167 to 168). A slash
-# neighbour is a name like 9/11, never a page. Nor is a dash neighbour: a
-# real range is matched whole from its first number, so a number straight
-# after a dash is the tail of something whose head was refused — "(1976–79)"
-# refused at the parenthesis, then "79" taken as a page. All 46 such links
-# on the shelf were wrong: 20 year-range tails, Covid-19 five times, a bill
-# number, a malformed "42–4–5", and a field manual's second halves of
-# "6-8-6-15" pointing into its front matter.
+# A page reference: a number or range, possibly abbreviated ("167–8"). A
+# slash neighbour (9/11) is never a page. Nor is a number right after a dash:
+# a real range is matched whole, so that is the tail of a refused match.
 INDEX_REF = re.compile(
     r"(?<![\d/(\-–—])(\d{1,4})(\s*[-–]\s*(\d{1,4}))?(?![\d/])")
 
@@ -38,12 +27,8 @@ INDEX_REF = re.compile(
 def _trailing_runs(text: str):
     """The spans of TEXT that are an entry's page references.
 
-    An index entry is a name followed by numbers, and the name may itself
-    contain digits — "1848 revolutions, 12" cites one page, not two. What
-    separates the name's numbers from the references is position: the
-    references are the maximal trailing run of number tokens with nothing
-    but separators between them. Semicolons start a fresh sub-entry, so the
-    rule applies per segment.
+    The name may contain digits ("1848 revolutions, 12"), so references are
+    only the trailing run of numbers, per semicolon-separated segment.
     """
     out = []
     for seg in re.finditer(r"[^;]+", text):
@@ -70,16 +55,10 @@ def _trailing_runs(text: str):
 
 def link_index(bodies: list[str], folio_to_page: dict, dropped: set) -> dict:
     """
-    Make the index's page numbers go where they point.
+    Link the index's page numbers to the pages that print them.
 
-    The two ends already exist: the index prints folios, and the page-list
-    anchored every folio the audit trusts. This joins them. Only numbers in
-    an entry's trailing reference run are touched, only when the folio is in
-    the map, and a book whose index declares itself a paragraph index is
-    skipped with that reason recorded. Cross-references ("See Animal
-    Enterprise Protection Act") carry no numbers and pass untouched. The
-    word-preservation rule from the citation linker applies whole: an edited
-    page that does not read back identical is reverted and counted.
+    Only folios in the map are linked; a paragraph index is skipped. A page
+    whose words do not read back identical after editing is reverted.
     """
     stats = {"found": False, "linked": 0, "unknown_folio": 0, "reverted": 0,
              "skipped_paragraph_index": False, "pages": 0}

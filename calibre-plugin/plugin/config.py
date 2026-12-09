@@ -1,9 +1,6 @@
 """
-Settings, and the preferences widget.
-
-One setting matters more than the rest: where codicology lives. It is the
-escape hatch that always wins (D3) — anyone with their own environment
-points here and never meets the managed one Phase 2 adds.
+Settings, and the preferences widget. The codicology path, when set,
+always wins over any probed or managed environment.
 """
 from calibre.utils.config import JSONConfig
 from qt.core import (QCheckBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
@@ -17,19 +14,17 @@ prefs.defaults['adjudicate_after_build'] = True
 prefs.defaults['review_sheet_after_build'] = True
 prefs.defaults['open_review_sheet'] = True
 prefs.defaults['lang'] = 'en'
-# The research conveniences default ON: linkers refuse rather than guess,
-# so on a book without the apparatus they cost nothing, and on a book
-# with it they are the point.
+# On by default: linkers refuse rather than guess, so they cost nothing on
+# a book without the apparatus.
 prefs.defaults['link_notes'] = True
 prefs.defaults['link_citations'] = True
 prefs.defaults['typography'] = True
 prefs.defaults['link_index'] = True
 prefs.defaults['check_folios'] = True
-# Off until asked for: it needs a model the plugin does not install, and it
-# is the one option here that can change what a table or an equation says.
+# Off: needs a model the plugin does not install, and can change what a
+# table or equation says.
 prefs.defaults['second_reader'] = False
-# Its vote in the dispute record is a separate matter and a dearer one: a
-# page for every page with a disputed word, which on a scan is most of them.
+# Dearer: a page read for every page with a disputed word.
 prefs.defaults['second_reader_votes'] = False
 prefs.defaults['embed_images'] = False
 prefs.defaults['keep_blank_pages'] = False
@@ -118,7 +113,7 @@ class ConfigWidget(QWidget):
 
     def _check(self):
         from calibre.gui2 import error_dialog, info_dialog
-        # Resolution must see the path as typed, not as last saved.
+        # resolve the path as typed, not as last saved
         prefs['codicology_path'] = self.path_edit.text().strip()
         from calibre_plugins.codicology_ocr.env import (quick_doctor,
                                                         resolve_codicology)

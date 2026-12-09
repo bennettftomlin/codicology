@@ -18,48 +18,27 @@ from .pdf_frame import _normalized_to_pdf, _page_frame
 from .tex import _DISPLAY_MATH, _tex_name, _unfrac
 
 
-# Mathematics is what the first reader reads worst and what nothing
-# classical can check. In Sraffa's Production of Commodities it set
-# (1 + 2/100) three times where the page prints 20/100, gave a system of
-# equations subscripts that belong to no commodity, read a third as a half
-# and put an equals sign into a formula that has none. The second reader
-# read the same blocks, and where the two differ somebody has to be
-# believed.
+# Equations. On a typeset page the PDF's own text says which symbols are
+# printed, and the reading nearer to it is kept. On a scan nothing does, and
+# two readers cannot outvote each other: the second reader's reading is taken
+# only where the two differ in digits alone (it holds more of the printed
+# figures); otherwise both are listed and the first stands.
 #
-# On a typeset page the PDF's own text says which symbols are printed, flat
-# as it is, and the reading nearer to it is kept.
-#
-# On a scan nothing says. The fourteen blocks of that book on which the two
-# readers differ in more than a row of dots were each looked at: the second
-# reader is the one as printed on nine, the first on two (a prime dropped
-# three times, a subscript g read as x), and on three each has one letter
-# right that the other has wrong. Asking the second reader again about the
-# equation alone, cut out and enlarged, was tried and reads worse than
-# either. Two readers cannot outvote each other, so only the difference
-# they have a record on is acted on: figures. Where the two readings of an
-# equation differ in nothing but digits the second reader's is taken (it
-# held 93% of the figures the PDFs print where the first held 75%, and has
-# both such equations in Sraffa as printed); any other difference is said,
-# with both readings, and the first reader's stands.
-#
-# What is compared is the symbols, not the TeX: the two write the same
-# equation differently (a system as one aligned block or a line each,
-# p'_a or p_a'), and neither way of writing is the page's.
+# Symbols are compared, not TeX: the readers write one equation differently
+# (one aligned block or a line each, p'_a or p_a').
 EQUATION_SAME_BLOCK = 0.75   # likeness of two readings of one block
 
 
 # A reading is preferred when it is at most this far from the PDF's symbols,
-# as a share of how far the other is. One wrong digit in a long equation is
-# a small distance, so the test is which is nearer and by what proportion,
-# not by how much.
+# as a share of how far the other is: proportion, not absolute distance, since
+# one wrong digit in a long equation is a small distance.
 EQUATION_NEARER = 0.5
 
 
 def _flat_tex(tex: str) -> str:
-    """The symbols of an equation in the order they are printed, with what
-    says how to set them taken off. Three readers write TeX three ways
-    ("p_a'", "p'_a", "p _ {a} ^ {\\prime}"), and this is what they are
-    compared in."""
+    """The symbols of an equation in printed order, with the setting
+    instructions taken off: what readers that write TeX differently
+    ("p_a'", "p'_a", "p _ {a} ^ {\\prime}") are compared in."""
     t = html.unescape(tex)
     t = re.sub(r"\s*([_^])\s*", r"\1", t)             # "p _ {a}" is "p_{a}"
     t = re.sub(r"\^\{((?:\s*\\prime)+)\s*\}",
@@ -86,10 +65,8 @@ def _flat_tex(tex: str) -> str:
 
 
 def _tex_words(tex: str) -> int:
-    """How many separate runs of letters an equation is written in. The
-    flat form cannot see two symbols run into one: the PDF's text has no
-    spaces to compare with, and a reading that sets "ΔL APL = Q/L TVC" as
-    "ΔLAPL = Q/LTVC" has every symbol of the page and is not the page."""
+    """How many separate runs of letters an equation is written in: the flat
+    form cannot see two symbols run into one ("ΔL APL" as "ΔLAPL")."""
     t = html.unescape(tex)
     t = re.sub(r"\\(?:begin|end)\{[a-z*]+\}(?:\{[^{}]*\})?", " ", t)
     t = re.sub(r"\\(?:text|mathrm|mathit|mathbf|operatorname|textbf|textit|"
@@ -105,17 +82,15 @@ def _flat_printed(text: str) -> str:
 
 
 def _undotted(flat: str) -> str:
-    """Without the rows of dots that stand for "and so on", which each
-    reader writes its own way."""
+    """Without the rows of dots for "and so on", which each reader writes its
+    own way."""
     return re.sub(r"vdots|ddots|\.+|…", "", flat)
 
 
 def _borne_out(first: str, printed: str) -> bool:
-    """Whether the PDF's symbols hold this reading whole. The box's text
-    may run on past the equation (its number, the line above), so it is
-    looked for inside it; but a reading that ends where a number goes on
-    ("x=10" in "x=100") or begins inside one has found a piece of what is
-    printed, which is the very thing it is being checked for."""
+    """Whether the PDF's symbols hold this reading whole. It is looked for
+    inside the box's text, which may run on past the equation, but a match
+    that ends or begins inside a number ("x=10" in "x=100") does not count."""
     at = printed.find(first) if first else -1
     while at >= 0:
         end = at + len(first)
@@ -139,11 +114,8 @@ _FIGURES_ONLY = re.compile(r"[0-9]*")
 
 def _differ_in_figures_alone(a: str, b: str) -> bool:
     """Whether the second flat reading is the first but for digits, and has
-    no fewer of them anywhere. What the first reader does to figures is
-    drop them (the 0 of 20/100, the 1 of a dose of 1 1/2, two columns of a
-    table), and a second reading that has a digit more, or another digit,
-    is the one worth taking. One that has a digit fewer is as likely to
-    have dropped it."""
+    no fewer of them anywhere. The first reader drops figures; a reading with
+    a digit fewer is as likely to have dropped one."""
     ops = difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes()
     return all(tag == "equal" or (_FIGURES_ONLY.fullmatch(a[a0:a1])
                                   and _FIGURES_ONLY.fullmatch(b[b0:b1])
@@ -176,12 +148,9 @@ def majority_reading(flats: "list[str]") -> "int | None":
     """Which of three readings has, wherever it differs from one of the
     others, the third on its side; None where none has.
 
-    That is a vote taken at each point of difference and not on the
-    equation as a whole, which is what lets it find the page where every
-    reader is wrong somewhere: Sraffa's Λ₁ρ₁ was A₁ρ₁ to the first reader
-    and Λ₁p₁ to the second, and the third had both symbols. Two readers
-    that share a mistake outvote the one that is right, and nothing here
-    can know it."""
+    The vote is taken at each point of difference, not on the whole equation,
+    so it can find the page where every reader is wrong somewhere. Two readers
+    that share a mistake outvote the one that is right."""
     for k, x in enumerate(flats):
         ops = [_differences(x, y) for j, y in enumerate(flats) if j != k]
         if all(_stands(i1, i2, ops[1 - n])
@@ -195,9 +164,8 @@ _LINES_OF = r"array|aligned|align\*?|gathered"
 
 def _tex_rows(tex: str) -> "list[str]":
     """The lines of a reading that sets several in one array. Only an array
-    whose rows are equations is taken apart: the rows of a matrix or of a
-    set of cases are parts of one thing, and cut at a row's end they are
-    half an environment each."""
+    whose rows are equations is taken apart: the rows of a matrix or of cases
+    are parts of one thing."""
     if re.search(r"\\begin\{(?!(?:" + _LINES_OF + r")\})", tex):
         return [tex.strip()] if tex.strip() else []
     t = re.sub(r"\\begin\{array\}\s*\{[^{}]*\}"
@@ -207,9 +175,9 @@ def _tex_rows(tex: str) -> "list[str]":
 
 
 def _stands_alone(tex: str) -> bool:
-    """Whether a piece of TeX opens nothing it does not close. What is
-    printed from the third reader is printed as it wrote it, and half an
-    environment or a brace left open would be printed as that."""
+    """Whether a piece of TeX opens nothing it does not close. The third
+    reader's TeX is printed as it wrote it, so half an environment or an open
+    brace would be printed too."""
     depth = 0
     for k, ch in enumerate(tex):
         j = k
@@ -226,10 +194,9 @@ def _stands_alone(tex: str) -> bool:
 
 
 def _tidy_tex(tex: str) -> str:
-    """A third reader's TeX set the way the first reader's is. It writes
-    every token apart ("p _ {a}", "2 0", "\\mathrm {i r o n}") and wraps
-    its brackets in \\left and \\right; the book prints the TeX as it
-    stands, so the habits come off and the symbols stay."""
+    """A third reader's TeX set the way the first reader's is: its spaced-out
+    tokens ("p _ {a}", "2 0", "\\mathrm {i r o n}") and \\left/\\right taken
+    off, since the book prints the TeX as it stands."""
     t = re.sub(r"\s+", " ", tex).strip()
     # \left. and \right. are the bracket that is not there; any other
     # \left or \right only sizes the bracket after it
@@ -263,18 +230,14 @@ def mend_equations(items: list, page_path: "str | None",
                    third: "ThirdOpinion | None" = None
                    ) -> "tuple[list, list[tuple[str, str]], list[tuple[str, str]]]":
     """Items with a display equation the second reader reads otherwise set
-    as the second reader has it, where the PDF's own text prefers that
-    reading or, on a scan, where the two differ only in figures; then (as it
-    was, as it is) in symbols for each one changed, and (first, second) for
-    each on which the readers differ and the first was kept.
+    as the second reader has it, where the PDF's text prefers that reading or,
+    on a scan, where the two differ only in figures; then (as it was, as it
+    is) for each one changed, and (first, second) for each kept as the first.
 
-    With a third reader, a scan's equation on which the first two differ is
-    put to it, and the reading that has another reader with it at every
-    point of difference is printed: the second's, the third's own, or the
-    first's as it stood. Such an entry carries a third member, saying how
-    the vote went. A reading with fewer figures than the first is never
-    printed on a vote: on a typeset page, where the PDF could be asked, the
-    one majority that was wrong had lost a digit."""
+    With a third reader, a scan's disputed equation is settled by
+    majority_reading; such entries carry a third member saying how the vote
+    went. A reading with fewer figures than the first never wins a vote: the
+    one majority found wrong had lost a digit."""
     if second is None or not any(
             it.html and not it.is_furniture and 'display="block"' in it.html
             for it in items):
@@ -358,9 +321,7 @@ def mend_equations(items: list, page_path: "str | None",
                     if k == 2 and not all(_stands_alone(t) for t, _, _ in voted):
                         k = None        # its own, and not fit to print
                     if k is None and _differ_in_figures_alone(flats[0], flats[1]):
-                        # three readings and no two alike: the third has
-                        # settled nothing, and what the second reader was
-                        # trusted with before it came is still its to give
+                        # no majority: fall back to the figures-only rule
                         changed.append((first, theirs_flat))
                         taken.update(range(best[1], best[2] + 1))
                         return "".join(
@@ -445,10 +406,8 @@ def typeset_body_size_text_in(page_path: "str | None"):
     """A function giving the PDF's own text inside a box, counting only the
     glyphs set at the page's body size, for a typeset page; None for a scan.
 
-    A glyph is at body size when its loose box (the font's ascent to its
-    descent, the same for every glyph of one size) stands at least
-    BODY_SIZE_SHARE of the page's median. A raised note call is set smaller
-    and is left out; a figure in a table column is not."""
+    Body size is a loose box at least BODY_SIZE_SHARE of the page's median:
+    a raised note call is left out, a table figure is not."""
     if not page_path:
         return None
     try:
@@ -496,11 +455,9 @@ def _share_held(printed: "Counter[str]", held: "Counter[str]") -> float:
 
 # ── a second opinion ─────────────────────────────────────────────────────────
 #
-# What the second reader (second.py) is asked, and when its answer is taken.
-# It is never taken on its own word. It reads a page only where the first
-# reading has been found wanting by something that cannot invent, and its
-# answer replaces the first reader's only where that same witness prefers
-# it. On a typeset page the witness is the PDF's own text.
+# The second reader is never taken on its own word: it is asked only where
+# the first reading has been found wanting by something that cannot invent
+# (on a typeset page, the PDF's text), and taken only where that prefers it.
 
 class SecondOpinion:
     """Second readings of a book's pages, read the first time each is asked
@@ -553,19 +510,15 @@ class SecondOpinion:
                    if self.unanswered else ""))
 
     def reading(self, page_path: str) -> "str | None":
-        """The second reader's reading of the page: its text, or None where
-        it gave none or could not be asked. Only a reading it gave (or
-        declined to give, by running on without stopping) is remembered. A
-        page it could not be asked about is asked about again by the next
-        build: a server that failed to start once must not leave every page
-        of the book filed as having nothing to say."""
+        """The second reader's text for the page, or None where it gave none
+        or could not be asked. A page it could not be asked about is not
+        remembered, so the next build asks again."""
         return self._ask(page_key(page_path), lambda: Image.open(page_path))
 
     def _ask(self, key: str, picture, **task) -> "str | None":
-        """The reader's answer filed under `key`: remembered from this run
-        or an earlier one, or asked for now with the picture `picture()`
-        opens (and `task`, a prompt and token limit other than the
-        reader's own)."""
+        """The reader's answer filed under `key`: remembered, or asked for now
+        with the picture `picture()` opens (and `task`, a prompt and token
+        limit other than the reader's own)."""
         self.consulted.add(key)
         if key in self._read:
             return self._read[key]
@@ -592,7 +545,7 @@ class SecondOpinion:
 
     def sheet_path(self) -> "str | None":
         """Where this build's account of the second reader goes: beside its
-        readings, which are beside the first reader's cache."""
+        readings."""
         path = getattr(self.cache, "path", None)
         if not path:
             return None
@@ -601,9 +554,8 @@ class SecondOpinion:
 
     def write_sheet(self) -> "str | None":
         """What was changed on the second reader's word and what was only
-        listed, in full, where it outlasts the build's log. A build with
-        nothing to say takes an earlier build's sheet away: it would
-        describe a book that is no longer the one on the shelf."""
+        listed, in full. A build with nothing to say removes an earlier
+        build's sheet, which would describe a different book."""
         path = self.sheet_path()
         if path is None:
             return None
@@ -657,9 +609,8 @@ class SecondOpinion:
 
 
 class ThirdOpinion(SecondOpinion):
-    """A third reader's formula for one block of a page, asked for the
-    first time two readers differ on it and kept beside the first reader's
-    cache under the page's name and the block's box."""
+    """A third reader's answer for one block of a page, kept beside the first
+    reader's cache under the page's name and the block's box."""
 
     def formula(self, page_path: str, box) -> "str | None":
         """The block's equation as TeX, or None where the reader gave none
@@ -673,9 +624,8 @@ class ThirdOpinion(SecondOpinion):
         return _third.formula(self._ask(key, crop))
 
     def table(self, page_path: str, box) -> "str | None":
-        """The block's table as the reader writes it, or None where it gave
-        none or could not be asked. Filed apart from a formula of the same
-        box."""
+        """The block's table as the reader writes it, or None. Filed apart
+        from a formula of the same box."""
         from . import third as _third
 
         def crop():
@@ -701,19 +651,10 @@ class ThirdOpinion(SecondOpinion):
 
 
 # A rebuilt table is questioned where it holds less than this share of the
-# figures the PDF prints in its place, and the second reader's table is
-# taken where it holds nearly all of them, holds clearly more than the first,
-# and prints next to nothing the PDF does not print there. "There" is the
-# first reader's box and a little round it: a table that lost its last
-# column has a box that stops short of it too (Table 12 of Burning Up: the
-# box held 55 of the table's 69 figures, and its header row sat above it).
-#
-# Measured on the 26 typeset pages of the shelf whose tables had lost most:
-# the first reader's page held 78% of the 1,662 figures the PDF prints and
-# the second's 91%. The second held more on seventeen of those pages and
-# fewer on seven, which is why its table is taken only where the PDF's
-# figures say it is the better one: six tables there, none of them with a
-# figure the PDF does not print.
+# figures the PDF prints in its place. The second reader's table is taken
+# where it holds nearly all of them, clearly more than the first, and next
+# to nothing the PDF does not print within reach of the first reader's box
+# (a table that lost its last column has a box that stops short of it too).
 TABLE_QUESTIONED = 0.98
 
 
@@ -786,23 +727,11 @@ def mend_tables(items: list, page_path: "str | None",
 
 
 # On a scan nothing printed referees between two readings of a table, and
-# neither reader is right often enough alone: of the shelf's 370 scanned
-# table pages both read as tables, 256 agree to within a figure in fifty, and
-# on 29 the two read 81 cells otherwise, the second right more often than the
-# first but not always (it made 1117's old-style "219" a "229"). A third
-# reader shown the table's block breaks the tie: it holds one of the two
-# figures and not the other for 46 of the 81, and judged against the pages
-# the majority is the printed figure on seven of eight looked at, the one
-# miss a figure all three readers misread alike (5498's year column, read
-# 1712-39 for 1742-59, is the largest it mends: nineteen cells).
-#
-# Only a figure read otherwise is voted on: a pair of the same length, one
-# digit apart, each at least two digits long. A figure the first prints more
-# than once, or that both hold, is not a cell the vote can find, so it stays.
-# So does a page number after a contents line's leader dots: the contents is
-# placed by finding each title on the page it names, which checks the
-# number better than a vote, and the vote's one wrong turn was such a number
-# (1117's "219"), which moved the chapter's link ten pages on.
+# neither reader is right often enough alone; a third reader shown the
+# table's block breaks the tie. Only a figure read otherwise is voted on: a
+# pair of the same length, one digit apart, each at least two digits. A
+# figure printed more than once stays, and so does a contents page number:
+# placing the contents checks it better than a vote.
 VOTE_SAME_TABLE = 0.6       # share of the first's figures the second's table
                             # must hold to be a reading of the same table
 VOTE_MIN_FIGURES = 6

@@ -61,19 +61,13 @@ def _finish(
     serve_stale_cache: bool = False,
 ) -> None:
     """Write whichever outputs were asked for, from pages already on disk."""
-    # Both numbered against the pages as they went in, which is what the review
-    # sheet and any manual page-by-page check show, so the numbers stay
-    # meaningful regardless of what else has been dropped or reordered. Tracking
-    # the original index alongside each path, rather than trusting position,
-    # is what lets drop and swap compose in either order without one silently
-    # renumbering what the other meant.
+    # Drop and swap both name pages by their original index, carried with each
+    # path, so they compose in either order without renumbering each other.
     numbered = list(enumerate(page_paths))
 
     if drop_turns:
-        # Turn fragments are told apart by what they SAY — that they repeat a
-        # neighbouring page — so this needs the pages read first. Reading them
-        # here rather than leaving it to the EPUB is what lets the PDF be
-        # filtered too; the cache means the EPUB's own pass costs nothing extra.
+        # Turn fragments repeat a neighbouring page, so the pages must be read
+        # first; reading here lets the PDF be filtered too.
         if backend is None:
             sys.exit("--drop-turns needs the pages read first: add --epub "
                      "(and --ocr-cache to keep it cheap on a re-run)")
@@ -132,8 +126,6 @@ def _finish(
         print(f"  Swapped {applied} page pair(s) into reading order")
 
     page_paths = [p for _, p in numbered]
-    # Ids follow their pages through the reordering, so the review sheet names a
-    # page by the run it came from even after drops and swaps have moved it.
     kept_ids = ([page_ids[i] for i, _ in numbered]
                 if page_ids and all(i < len(page_ids) for i, _ in numbered) else None)
 
@@ -144,15 +136,8 @@ def _finish(
         print(f"  PDF saved: {output_pdf}  ({len(page_paths)} pages)")
 
     if output_pdf and pdf_text_layer:
-        # A checkpoint, not the deliverable: the geometry above is the most
-        # expensive unrepeatable work in the run — with the dewarp ladder
-        # and its witnesses, twenty-odd minutes on a real book — and the
-        # prepared pages live in a temp directory that dies with the
-        # process. One killed build re-paid the whole ladder to resume.
-        # Written pages-only here, the facsimile plus the page map already
-        # on disk make a crashed run resumable with --pages-from, geometry
-        # never repaid; the text-layered version replaces this file at the
-        # end of the run as before.
+        # A checkpoint, so a crashed run can resume with --pages-from without
+        # redoing the geometry; the text-layered PDF replaces it at the end.
         print(f"\n[+] Checkpointing pages-only PDF → {output_pdf}")
         with open(output_pdf, "wb") as fh:
             fh.write(img2pdf.convert(page_paths))
@@ -176,27 +161,20 @@ def _finish(
                    cache_obj=shared_cache)
 
     if output_pdf and pdf_text_layer:
-        # After the EPUB, so a shared cache is already warm — and the reads
-        # carry geometry only if made by a version that keeps it, so a stale
-        # cache yields an honest count of unplaced blocks, not wrong ones.
+        # After the EPUB, so a shared cache is already warm.
         if backend is None:
             sys.exit("--pdf-text-layer needs an OCR backend")
         print(f"\n[+] Saving searchable PDF → {output_pdf}")
         items_pp = _collect_page_items(page_paths, backend, ocr_cache,
                                        cache_obj=shared_cache)
-        # The layer's rule is that no block is ever dropped — but that rule
-        # protects imperfectly PLACED text, and these pages' text is not
-        # imperfectly placed, it is fabricated: show-through read as words.
-        # Searchable phantoms lead a searcher to blank paper. Same two
-        # witnesses as the EPUB gate; the caches make the re-ask free.
+        # The layer drops no block, but show-through read as words is not
+        # text: same witnesses as the EPUB gate.
         pdf_texts = [" ".join(_strip_tags(it.html or "") for it in pg)
                      for pg in items_pp]
         ghost = _phantom_blank_pages(
             page_paths, pdf_texts,
             [any(it.figure is not None for it in pg) for pg in items_pp])
-        # A reading that is nothing but the recogniser's bracketed asides
-        # is not book text either — searchable "[Faded text block...]" only
-        # ever leads a searcher to blank paper.
+        # nor is a reading of only the recogniser's bracketed asides
         ghost |= {i for i, t in enumerate(pdf_texts)
                   if t.strip() and _reads_as_empty(t)}
         if ghost:
@@ -222,12 +200,7 @@ def _finish(
 
 def bind_book(epub_path: str) -> "dict | None":
     """The built book's pages bound into chapters, and a line to say so.
-
-    The build writes a file to a page, because a page is what it reads,
-    checks and corrects. A reader does not want one: every printed page
-    then starts a new screen, half of them in the middle of a sentence. A
-    book the binding will not answer for is left as it was built, which is
-    a book that reads worse and is wrong in nothing."""
+    If binding fails the book is left a file to a page, as built."""
     from . import binding
     try:
         st = binding.bind_epub(epub_path)
@@ -235,10 +208,8 @@ def bind_book(epub_path: str) -> "dict | None":
         print(f"\n[!] Left a file to a page: {exc}. The book is complete; "
               f"it starts a new screen at every printed page.")
         return None
-    except Exception as exc:    # the book is built, and is worth more than
-        # the way its files are cut: whatever went wrong in the binding,
-        # the book as built is still there (nothing is replaced until the
-        # bound one is whole) and the run ends as a run that built a book
+    except Exception as exc:    # nothing is replaced until the bound book
+        # is whole, so the book as built is still there
         print(f"\n[!] Left a file to a page: the binding failed "
               f"({type(exc).__name__}: {exc}). The book is complete; it "
               f"starts a new screen at every printed page.")
@@ -399,14 +370,9 @@ def process_video(
                   "           threshold is likely too high — try --motion-threshold 2")
 
         print("\n[2/3] Cropping and enhancing…")
-        # Each page goes straight to disk; keeping them all decoded in memory
-        # costs several GB on a full-length book.
-        # A page turn is not one clean movement: the motion dips below threshold
-        # partway through, so some candidates are fragments of a turn rather than
-        # pages. Neither measure catches them alone — a page shot slightly out of
-        # focus is blurrier than a crisp mid-turn fragment, and a page flipped
-        # quickly is held no longer than a pause during a turn. Demanding both
-        # means either measure can misfire without costing a real page.
+        # Each page goes straight to disk; holding them decoded costs GBs.
+        # A mid-turn fragment must be both blurry and briefly held to be
+        # dropped, so either measure can misfire without costing a real page.
         auto_blur = auto_blur_threshold(sharpness)
         auto_hold = auto_hold_threshold(held_frames)
         if sharpness:
@@ -459,7 +425,7 @@ def process_video(
                 )
                 page_paths.append(out)
                 page_ids.append(page_id(run_ordinal, part_idx))
-            os.remove(path)  # raw frame is no longer needed
+            os.remove(path)
 
         print(f"  {len(page_paths)} pages kept (discarded {n_rejected} mid-turn "
               f"fragments); {n_rectified} frame(s) flattened by the rectifier")
@@ -481,9 +447,7 @@ def process_video(
             apply_patches(page_paths, page_ids, patches, pages_dir, min_area_ratio,
                           rotate, no_warp, enhance, deskew)
 
-        # Written beside the PDF so a later run — with different selection, or
-        # only --pages-from — can still be told which page to drop or move by
-        # the run it came from rather than by a position that may have shifted.
+        # Beside the PDF, so a later run can name pages by run, not position.
         if output_pdf and page_ids:
             map_path = os.path.splitext(output_pdf)[0] + ".pages.json"
             try:
@@ -780,8 +744,7 @@ def main(argv: "list[str] | None" = None) -> None:
         if record:
             record.write()
     except SystemExit as exc:
-        # sys.exit(message) is this pipeline's idiom for a refusal; hand the
-        # message to whoever is driving before the status code ends us.
+        # sys.exit(message) is a refusal; pass the message to the driver.
         if exc.code not in (None, 0):
             progress.emit(event="error", message=str(exc.code))
             if record:
@@ -799,22 +762,10 @@ def main(argv: "list[str] | None" = None) -> None:
         switches.BUILD_NOTE = None
 
 
-# What built a book, kept where the next person to wonder will look: beside
-# the cache it was built from. Twelve of fifty installed books turned out,
-# on 11 November, to be older than the code that was thought to have built
-# them, and which passes each had been built with had to be read off the
-# book: a page list meant --check-folios, an id beginning "bib-" meant
-# --link-citations. The log of a build went wherever its caller sent it, or
-# nowhere.
-#
-#   <cache stem>.build.log    what the build said, as it said it
+# The build record, beside the cache, of the last build from it:
+#   <cache stem>.build.log    what the build printed
 #   <cache stem>.build.json   when, by what code, with what options, from
-#                             what PDF, how many pages it had to read, and
-#                             what came out
-#
-# Both are of the LAST build from that cache. The book itself carries the
-# one line that matters most, in its package: the version, the commit and
-# the options (<meta name="codicology:build">).
+#                             what source, and what came out
 
 class _Tee:
     """What is written, written twice."""
@@ -940,11 +891,8 @@ class _BuildRecord:
 
 
 def _convert(args, parser) -> None:
-    # The witness is checked here, before any work, because finding out after
-    # forty minutes of reading that nothing was witnessed is finding out too
-    # late. It is the tesseract BINARY, not the pytesseract package, which is
-    # a different thing that only the tesseract OCR backend uses — so no pip
-    # install satisfies this and the dependency list cannot enforce it.
+    # Checked before any work. It is the tesseract binary, which no pip
+    # install provides.
     if not witness.witness_available():
         if not args.without_witness:
             sys.exit(
@@ -983,8 +931,7 @@ def _convert(args, parser) -> None:
         atexit.register(_opinion.close)
         from . import third as _third
         if _third.available():
-            # Not asked for by name: it has no say but in what the second
-            # reader raises, so it comes with it where it is installed.
+            # comes with the second reader wherever it is installed
             _reader3 = _third.ThirdReader()
             _reader3.down = _unasked
             _vote = ThirdOpinion(
@@ -1005,10 +952,8 @@ def _convert(args, parser) -> None:
             sys.exit(f"No such folder or pattern: {args.from_images}")
         if not output_pdf and not args.epub:
             sys.exit("give an output: a PDF path, --epub, or both")
-        # The output PDF is assembled from the page images, and writing it
-        # over the PDF they are being taken from replaces the book with a
-        # copy of itself that may be worse: a born-digital source comes
-        # back as pictures of its pages.
+        # Writing over the source would replace a born-digital book with
+        # pictures of its pages.
         for out_path in (output_pdf, args.epub):
             if out_path and args.pages_from and _same_file(out_path,
                                                            args.pages_from):
@@ -1023,20 +968,15 @@ def _convert(args, parser) -> None:
         output_pdf = args.pdf
 
     drop_pages: set[int] = set()
-    # Selectors stay as written until the page list exists, because a page may
-    # be named by run ("r060p1") rather than by position, and only the book being
-    # assembled knows where that page ended up.
+    # Selectors stay as written until the page list exists: a page may be
+    # named by run ("r060p1"), resolved only once the book is assembled.
     def check(tok: str) -> str:
-        # A page id may be a run ("r060p1") or a filename ("IMG_4471p0"), so
-        # anything that is not blank is accepted here and checked for real
-        # against the page map once the book exists.
         if not tok.strip():
             sys.exit("empty page selector")
         return tok.strip()
 
     if args.from_images and args.video and not args.pdf:
-        # "video_to_book.py --from-images shots out.pdf" puts the output in the
-        # slot the video would occupy; take it as the output rather than refusing.
+        # "--from-images shots out.pdf" puts the output in the video's slot
         args.pdf, args.video = args.video, None
 
     if args.drop_pages:
