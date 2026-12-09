@@ -1,12 +1,4 @@
-"""A whole build, driven: pages in, a valid EPUB out.
-
-The test the codebase could not host until _read_pages was split out of
-build_epub (S4): a scripted backend reads three synthetic pages, the full
-assembly runs — furniture, dedupe, joins, decisions, nav — and the
-shipped file is checked for the invariants every phase of the 2026-08-18
-fix plan touched. Pass-ordering bugs like B1 lived precisely in the
-stretch this exercises.
-"""
+"""A whole build, driven: pages in, a valid EPUB out."""
 import json
 import re
 import zipfile
@@ -78,11 +70,6 @@ def test_a_full_build_ships_a_valid_epub(vtb, tmp_path, book_pages,
 def test_the_calibre_flag_set_survives_a_blank_page(vtb, tmp_path,
                                                     book_pages, monkeypatch,
                                                     capsys):
-    """The field failure of 2026-08-23: Calibre runs dedupe and drop_blank
-    ON, the smoke test above ran them off, and both 'kept' report lines
-    referenced a local the S4 extraction had moved into _read_pages. A
-    blank fourth page drives the exact print that NameError'd on a real
-    241-page book."""
     monkeypatch.setattr(witness_mod, "_classical_word_count", lambda p, min_len=3:
                         None, raising=False)
     import numpy as np, cv2
@@ -136,10 +123,6 @@ class FurnishedBackend:
 
 def test_a_chapter_title_reaches_the_shipped_page_as_h1(vtb, tmp_path,
                                                         monkeypatch):
-    """The running heads name three chapters; the pages that open them are
-    tagged h2 by the layout. The lift has to happen BEFORE the pages are
-    written — it once ran forty lines too late, reported three promotions,
-    and shipped none of them."""
     backend = FurnishedBackend(vtb, [
         ("INTRODUCTION", "Introduction: Going Inside"),
         ("BEING THERE", "Being There"),
@@ -167,11 +150,6 @@ def test_a_chapter_title_reaches_the_shipped_page_as_h1(vtb, tmp_path,
 
 def test_a_build_stops_rather_than_shipping_pages_a_dead_server_blanked(
         vtb, tmp_path, book_pages, monkeypatch):
-    """The whole point of the probe: a page not in the cache is read live,
-    and an unserved backend answers with emptiness rather than an error, so
-    the pages ship blank and the emptiness is cached. The run must stop
-    before writing any of that."""
-
     class DeadServer:
         batch_size = 4
         name = "surya"

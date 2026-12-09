@@ -1,10 +1,4 @@
-"""Two faults that left every footnote of Sticky Power plain (2026-11-25).
-
-A table's own "Notes", set under it, was counted as the book's notes
-section, and the footnote pass was refused its numbered calls. And on its
-born-digital pages the layer's superscript figures replaced the reading's
-own figures inside <sup>, so the feet read <sup>⁴</sup>.
-"""
+"""A table's own Notes head is not the book's notes section; raised figures keep their digits."""
 from codicology.notes import count_notes_heads, link_footnotes
 from codicology.reconcile import _raised_already
 

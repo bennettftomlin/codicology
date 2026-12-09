@@ -1,37 +1,19 @@
-"""Stable page ids and selectors.
-
-A page's position in the book is not a durable name for it: re-extracting with a
-different frame-selection rule can split a still-run into a different number of
-parts, and every index after that point shifts. A hand-curated drop list written
-against the old positions then quietly removes the wrong pages. The whole point
-of `rNNNpP` / `IMG_xxxxpP` ids is that they survive that, so the tests that
-matter most here are the ones that re-extract the book and check the same
-selector still names the same page.
-
-Everything is synthetic: `_finish` is called directly with a fake img2pdf, no
-EPUB and no OCR backend, so nothing here needs a model or a video.
-"""
+"""Stable page ids and selectors survive re-extraction."""
 import json
 
 import pytest
 
 
-# ── helpers ───────────────────────────────────────────────────────────────────
-
 def finish(vtb, fake_img2pdf, paths, tmp_path, name="book.pdf", **kw):
-    """Run _finish for PDF only and hand back the pages it laid into the PDF."""
     out = tmp_path / name
     vtb._finish(paths, str(out), None, None, "Book", False, fake_img2pdf, **kw)
     return list(fake_img2pdf.pages)
 
 
 def named(result_paths, paths, ids):
-    """Say which ids the surviving pages carry, in the order they ended up."""
     lookup = dict(zip(paths, ids))
     return [lookup[p] for p in result_paths]
 
-
-# ── page_id ───────────────────────────────────────────────────────────────────
 
 def test_page_id_from_video_names_the_run_and_the_half(vtb):
     assert vtb.page_id(60, 1) == "r060p1"
@@ -41,29 +23,23 @@ def test_page_id_from_video_names_the_run_and_the_half(vtb):
 
 
 def test_page_id_pads_the_run_ordinal_but_never_truncates_it(vtb):
-    # Zero padding is only so ids sort readably; a book with more than a
-    # thousand runs must still get a distinct id per run.
+    # Zero padding is only for sorting; a book with over a thousand runs still gets distinct ids.
     assert vtb.page_id(9, 0) == "r009p0"
     assert vtb.page_id(1234, 0) == "r1234p0"
     assert vtb.page_id(1234, 0) != vtb.page_id(234, 0)
 
 
 def test_page_id_from_photograph_keeps_the_filename_stem(vtb):
-    # A filename survives even a change of capture, where a run ordinal only
-    # survives a change of selection.
     assert vtb.page_id("IMG_4471", 0) == "IMG_4471p0"
     assert vtb.page_id("IMG_4471", 1) == "IMG_4471p1"
 
 
 def test_page_id_is_never_a_bare_number_so_it_cannot_be_read_as_a_position(vtb):
-    # The part suffix is what keeps the two namespaces from colliding, even for
-    # a photograph whose filename is nothing but digits.
+    # The part suffix keeps the namespaces apart, even for an all-digit filename.
     for made in (vtb.page_id(60, 1), vtb.page_id(4471, 0),
                  vtb.page_id("IMG_4471", 0), vtb.page_id("4471", 0)):
         assert not vtb.POSITIONAL.match(made), made
 
-
-# ── POSITIONAL ────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("tok", ["0", "7", "42", "123"])
 def test_positional_matches_a_bare_integer(vtb, tok):
@@ -75,8 +51,6 @@ def test_positional_matches_a_bare_integer(vtb, tok):
 def test_positional_rejects_anything_that_is_not_a_bare_integer(vtb, tok):
     assert not vtb.POSITIONAL.match(tok)
 
-
-# ── resolve_selector ──────────────────────────────────────────────────────────
 
 def test_bare_integer_selects_by_position_without_any_page_map(vtb):
     assert vtb.resolve_selector("3", None) == 3
@@ -95,20 +69,14 @@ def test_id_selects_by_source_not_position(vtb):
 
 
 def test_id_survives_reextraction_where_a_position_silently_shifts(vtb):
-    """The failure the whole scheme exists to prevent.
-
-    Selection decides which *frame* represents a run, never which runs exist,
-    so a re-extraction that splits run 1 into two parts pushes every later page
-    down by one. The id follows the page; the number does not.
-    """
     first = ["r000p0", "r001p0", "r002p0", "r003p0"]
     again = ["r000p0", "r001p0", "r001p1", "r002p0", "r003p0"]
 
     assert vtb.resolve_selector("r003p0", first) == 3
-    assert vtb.resolve_selector("r003p0", again) == 4        # id followed it
+    assert vtb.resolve_selector("r003p0", again) == 4
 
     assert vtb.resolve_selector("3", first) == 3
-    assert vtb.resolve_selector("3", again) == 3             # number did not
+    assert vtb.resolve_selector("3", again) == 3
     assert again[vtb.resolve_selector("3", again)] == "r002p0"
 
 
@@ -134,8 +102,6 @@ def test_selector_ignores_whitespace_around_the_token(vtb):
     assert vtb.resolve_selector(" 1 ", None) == 1
 
 
-# ── load_page_map ─────────────────────────────────────────────────────────────
-
 def test_page_map_found_beside_the_pdf_as_book_pdf_pages_json(vtb, tmp_path):
     pdf = tmp_path / "book.pdf"
     (tmp_path / "book.pdf.pages.json").write_text(
@@ -156,7 +122,7 @@ def test_page_map_is_none_when_no_sidecar_exists(vtb, tmp_path):
 
 def test_page_map_is_none_rather_than_an_error_when_the_sidecar_is_unusable(
         vtb, tmp_path):
-    # A broken sidecar must degrade to "select by position", not crash the run.
+    # A broken sidecar must degrade to selecting by position, not crash.
     (tmp_path / "torn.pdf.pages.json").write_text("{not json at all")
     assert vtb.load_page_map(str(tmp_path / "torn.pdf")) is None
 
@@ -168,15 +134,12 @@ def test_page_map_is_none_rather_than_an_error_when_the_sidecar_is_unusable(
 
 
 def test_page_map_ids_come_back_as_strings(vtb, tmp_path):
-    # Selectors arrive from the command line as text, so ids that happen to
-    # have been written as numbers still have to be matchable.
+    # Selectors arrive as text, so ids written as numbers must still match.
     (tmp_path / "book.pdf.pages.json").write_text(
         json.dumps({"page_ids": [1, 2], "pages": 2}))
     ids = vtb.load_page_map(str(tmp_path / "book.pdf"))
     assert ids == ["1", "2"]
 
-
-# ── _finish: dropping ─────────────────────────────────────────────────────────
 
 def test_dropping_by_id_and_by_position_give_the_same_book(
         vtb, fake_img2pdf, page_files, tmp_path):
@@ -212,12 +175,6 @@ def test_ids_and_positions_mix_freely_in_one_drop_list(
 
 def test_curated_drop_list_still_removes_the_right_pages_after_reextraction(
         vtb, fake_img2pdf, page_files, tmp_path):
-    """The one that bit twice for real.
-
-    The same hand-written drop list is applied to two extractions of one book;
-    the second split a run into two parts, so every later position moved. Named
-    by id the list removes the pages it meant; named by position it does not.
-    """
     curated = ["r002p0", "r003p0"]
 
     first_paths = page_files(4)
@@ -234,15 +191,11 @@ def test_curated_drop_list_still_removes_the_right_pages_after_reextraction(
     assert named(kept_again, again_paths, again_ids) == \
         ["r000p0", "r001p0", "r001p1"]
 
-    # And the positional spelling of the same list is exactly the damage the
-    # ids are there to avoid: it takes two pages that were meant to be kept.
     by_number = finish(vtb, fake_img2pdf, again_paths, tmp_path,
                        drop_pages=["2", "3"], page_ids=again_ids)
     assert named(by_number, again_paths, again_ids) == \
         ["r000p0", "r001p0", "r003p0"]
 
-
-# ── _finish: swapping ─────────────────────────────────────────────────────────
 
 def test_swapping_by_id_and_by_position_give_the_same_book(
         vtb, fake_img2pdf, page_files, tmp_path):
@@ -259,12 +212,6 @@ def test_swapping_by_id_and_by_position_give_the_same_book(
 
 def test_swap_names_pages_as_they_went_in_so_a_drop_cannot_renumber_it(
         vtb, fake_img2pdf, page_files, tmp_path):
-    """Drop and swap compose the same whichever is imagined to happen first.
-
-    Both are numbered against the pages as they went in — what the review sheet
-    shows — so dropping page 0 must not make "3" and "4" mean the pages that
-    have slid into those slots.
-    """
     paths = page_files(6)
 
     got = finish(vtb, fake_img2pdf, paths, tmp_path,
@@ -273,15 +220,12 @@ def test_swap_names_pages_as_they_went_in_so_a_drop_cannot_renumber_it(
     # Swap first, then drop, in the original numbering: the same book.
     swapped_then_dropped = [paths[1], paths[2], paths[4], paths[3], paths[5]]
     assert got == swapped_then_dropped
-    # Had the drop renumbered the pages, "3"/"4" would have moved paths[4]/[5].
     assert got != [paths[1], paths[2], paths[3], paths[5], paths[4]]
 
 
 def test_drop_and_swap_compose_the_same_in_either_order(
         vtb, fake_img2pdf, page_files, tmp_path):
-    # The hard case for composition: the dropped page sits *between* the two
-    # pages being swapped, so applying the drop first shifts one partner and
-    # not the other unless both are tracked by their original index.
+    # The dropped page sits between the swapped pair, so both partners are tracked by original index.
     paths = page_files(6)
 
     got = finish(vtb, fake_img2pdf, paths, tmp_path,
@@ -302,8 +246,6 @@ def test_swap_skipped_when_partner_dropped(
                  page_ids=ids)
     out = capsys.readouterr().out
 
-    # The surviving pages keep their order — the swap is not half-applied onto
-    # whatever page happens to sit where the dropped one used to be.
     assert got == [paths[0], paths[1], paths[3], paths[4]]
     assert "skipped" in out and "already dropped" in out
     assert "r002p0" in out
@@ -324,7 +266,6 @@ def test_swap_skipped_when_the_second_partner_was_dropped(
 
 def test_a_skipped_swap_does_not_abandon_the_rest_of_the_list(
         vtb, fake_img2pdf, page_files, tmp_path, capsys):
-    # One stale pair in a hand-curated list must not cost the other pairs.
     paths = page_files(5)
 
     got = finish(vtb, fake_img2pdf, paths, tmp_path,
@@ -337,8 +278,7 @@ def test_a_skipped_swap_does_not_abandon_the_rest_of_the_list(
 
 def test_a_second_swap_sees_where_the_first_one_moved_the_page(
         vtb, fake_img2pdf, page_files, tmp_path):
-    # Swaps chain: the second pair must act on where page 0 is *now*, not on
-    # the slot it started in, or the two swaps undo each other.
+    # Swaps chain: the second pair acts on where page 0 is now.
     paths = page_files(3)
 
     got = finish(vtb, fake_img2pdf, paths, tmp_path,
@@ -359,8 +299,6 @@ def test_swaps_and_drops_together_keep_every_other_page_in_place(
     assert named(got, paths, ids) == \
         ["r000p0", "r001p0", "r003p0", "r002p0", "IMG_9p0"]
 
-
-# ── _finish: selectors that cannot mean anything ──────────────────────────────
 
 def test_unknown_id_in_a_drop_list_stops_the_run(
         vtb, fake_img2pdf, page_files, tmp_path):
@@ -410,13 +348,6 @@ def test_a_position_past_the_end_of_the_book_stops_the_run(
 
 
 def test_single_small_illustration_does_not_become_the_page(vtb, tmp_path):
-    """
-    The failure a field manual exposed: a born-digital page holding ONE small
-    illustration also holds exactly one image object, and the single-image
-    shortcut kept the 616x330 illustration as "the page" — discarding every
-    word of vector text on it. Forty-seven pages of procedure prose vanished
-    silently. The shortcut must check the image actually covers the page.
-    """
     import os
     src = "/Users/Bennett1/claude_knowledge/assets/books/FM4-25x11.pdf"
     if not os.path.exists(src):

@@ -1,10 +1,4 @@
-"""A scanned table's figures that two readers read otherwise, put to a third.
-
-On a scan nothing printed says which reading of a cell is the page's. The
-first two readers agree on most scanned tables; where they read a figure
-otherwise, the third reader is shown the table's block, and the figure two
-of the three hold is printed.
-"""
+"""A scanned table's figures that two readers read otherwise are put to a third; the figure two of three hold is printed."""
 import json
 
 from codicology import pipeline as vtb
@@ -60,8 +54,6 @@ def _items(table_html=YEARS):
 
 
 def test_a_figure_the_second_and_third_read_alike_is_printed(tmp_path):
-    """The History of Lloyd's p192: a smeared year column, read 1712 for the
-    printed 1742."""
     third = _Third(SECOND)
     out, changed, ties = vote_scanned_tables(_items(), _scan(tmp_path),
                                              _Second(SECOND), third)
@@ -137,8 +129,6 @@ def test_a_swapped_figure_keeps_its_commas():
 
 
 def test_a_contents_lines_page_number_is_left_to_the_contents(tmp_path):
-    """Kill or Get Killed p17: the old-style "219" read "229" by two of the
-    three readers. The contents finds each title on the page it names."""
     first = _table([("8. COMMAND AND CONTROL ..... 219", ""),
                     ("9. RAIDS AND AMBUSHES ..... 244", ""),
                     ("10. PATROLS ..... 261", "")])

@@ -1,10 +1,8 @@
-"""The words of a fragment with its markup removed: only what is shaped like
-a tag goes."""
+"""The words of a fragment with its markup removed: only what is shaped like a tag goes."""
 from codicology.markup import _strip_tags
 
 
 def test_a_bare_less_than_keeps_the_words_after_it():
-    """A reading that left "<" unescaped lost everything up to the next ">"."""
     assert _strip_tags("<p>if a < b and c > d</p>") == "if a < b and c > d"
     assert _strip_tags("<p>a<b and c>d</p>") == "a<b and c>d"
 

@@ -1,13 +1,4 @@
-"""The index's page numbers go where they point — and nowhere else.
-
-Every shape here was surveyed off the real shelf: table-cell indexes
-(Chinese Communism), <br/>-packed paragraphs (Working the Phones),
-newline-packed paragraphs with —Continued carryovers (Eagle), en-dash and
-abbreviated ranges (When Protest: 219–20), See cross-references, names that
-contain digits (9/11 Commission; 1848 revolutions), and the field manuals
-whose indexes print the warning that their numbers are paragraphs, not
-pages — a warning that is read and obeyed.
-"""
+"""The index's page numbers go where they point, and nowhere else."""
 
 
 MAP = {n: 100 + n for n in range(1, 300)}     # folio n lives on page 100+n
@@ -51,7 +42,6 @@ def test_br_packed_and_no_comma_entries(vtb):
 
 
 def test_a_name_with_digits_is_not_a_reference(vtb):
-    """"1848 revolutions, 12" cites one page. "9/11 Commission, 66" one."""
     bodies = ["<h1>INDEX</h1><p>1848 revolutions, 12</p>"
               "<p>9/11 Commission, 66</p>"]
     st = vtb.link_index(bodies, MAP, set())
@@ -131,8 +121,6 @@ def test_continued_carryover_entries_still_link(vtb):
 
 
 def test_an_index_that_cannot_be_found_is_reported_as_such(vtb):
-    """Not finding the index is an outcome the build must be able to say:
-    Lost Worlds' index lost its heading and the log said nothing at all."""
     st = vtb.link_index(["<h1>248</h1><p>Aborigines’ Protection Society, "
                          "208</p>"], MAP, set())
     assert st["found"] is False and st["linked"] == 0
@@ -141,10 +129,6 @@ def test_an_index_that_cannot_be_found_is_reported_as_such(vtb):
 
 
 def test_the_tail_of_a_year_range_is_not_a_page(vtb):
-    """The parenthesis refuses "1976", and the regex used to slide forward
-    and take "79" as a page. A real range is matched whole from its first
-    number, so nothing straight after a dash is a reference — which also
-    spares the 19 of Covid-19."""
     bodies = ["<h1>INDEX</h1><p>dirty war (<i>la guerra sucia</i>) "
               "(1976–79), 184–5, 192–3</p><p>civil war (1960s–70s), 184, "
               "188</p><p>virus <i>see</i> Covid-19</p>"]

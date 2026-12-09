@@ -1,12 +1,4 @@
-"""Taking a figure from the PDF instead of from the page raster.
-
-A figure cropped out of the rendered page is a crop of a resample — one
-manual's line art was upscaled 3.12x before anything saw it, and JPEG rang
-every hard edge that upscaling made. Where the PDF holds the artwork, the
-artwork itself is better. What must never happen is passing through the
-WRONG picture, so every substitution is confirmed against the crop it
-replaces.
-"""
+"""Taking a figure from the PDF instead of the page raster, confirmed against the crop it replaces."""
 import os
 import pytest
 from PIL import Image, ImageDraw
@@ -39,7 +31,6 @@ def test_a_different_picture_is_rejected(vtb):
 
 
 def test_a_mask_lost_to_black_is_rejected(vtb):
-    """An extracted image whose transparency became black must not pass."""
     art = _drawing((400, 300))
     blacked = Image.new("RGB", (400, 300), "black")
     assert not vtb._looks_like_same_picture(blacked, art)
@@ -61,11 +52,6 @@ def test_a_missing_box_keeps_the_crop(vtb, tmp_path):
 
 @pytest.mark.skipif(not os.path.exists(FM), reason="source book absent")
 def test_a_real_figure_comes_back_at_its_native_size(vtb, tmp_path):
-    """
-    FM 21-76 page 41 holds one 450x292 drawing that our 300dpi raster blows
-    up to 1406x911. The figure we ship should be the drawing, not the
-    enlargement.
-    """
     pages_dir = tmp_path / "pages"; pages_dir.mkdir()
     src = pdfium.PdfDocument(FM)
     one = pdfium.PdfDocument.new()
@@ -93,12 +79,6 @@ def test_a_real_figure_comes_back_at_its_native_size(vtb, tmp_path):
 
 
 def test_a_facsimile_page_keeps_its_crop_rather_than_being_re_rendered(vtb, tmp_path):
-    """
-    Citadel's pages are photographs wrapped in a PDF: the page IS the image.
-    Re-rendering a region of one only resamples pixels the crop already holds
-    exactly, so the crop must win — a re-render here is a loss dressed up as
-    an improvement, and the picture-comparison guard would wave it through.
-    """
     import json
     crop = _drawing((800, 600))
     p = str(tmp_path / "page.jpg"); crop.save(p)
@@ -109,12 +89,6 @@ def test_a_facsimile_page_keeps_its_crop_rather_than_being_re_rendered(vtb, tmp_
 
 
 def test_line_art_ships_lossless_and_photographs_ship_as_jpeg(vtb, tmp_path):
-    """
-    An EPUB figure is a final artifact, so size counts — and for line art the
-    lossless encoding is also the smaller one, because JPEG spends its bits
-    ringing hard black edges. A photograph inverts that by more than four to
-    one. Measuring both and keeping the smaller sorts them with no classifier.
-    """
     import io
     from PIL import Image
     line = _drawing((900, 600))

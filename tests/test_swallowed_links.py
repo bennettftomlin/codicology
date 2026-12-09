@@ -1,12 +1,4 @@
-"""An address the recogniser opened and never closed.
-
-It writes a printed web address as a link. Left without its closing
-quotation mark, the address runs on to the next quotation mark on the page:
-the text between is inside an attribute, where no reader sees it, and the
-words of the next address become attributes named "04" and "2016", which
-make the page a file a strict reading system refuses. Five on one shelf of
-152 books, one of them a whole entry of a bibliography.
-"""
+"""An address the recogniser opened and never closed, swallowing text up to the next quotation mark."""
 import xml.etree.ElementTree as ET
 
 from codicology import pipeline as vtb
@@ -78,9 +70,6 @@ def test_a_link_that_is_only_a_link_is_left_alone():
 
 
 def test_an_address_with_spaces_in_it_is_still_an_address():
-    """Printers break long addresses over lines, and the recogniser reads
-    the break as a space. That is not a sign of anything swallowed, whatever
-    the link's own words say."""
     for body in (
             '<p>See: <a href="http://www.ons.gov.uk/people/personal and household finances/income and '
             'wealth/yearending2018">www.ons.gov.uk/people/personal and household finances/income and '
@@ -97,8 +86,6 @@ def test_what_the_link_held_is_not_a_paragraph_inside_a_paragraph():
 
 
 def test_an_address_the_links_own_words_repeat_lost_nothing():
-    # the recogniser wrote the next entry into the address and into the link:
-    # it is printed once, and is not a link to anywhere
     n, body = _mend('<p>119–139. <a href="https://doi.org/10.1111/1467.Jackson, W., \'Researching the '
                     'Policed\', &lt;i&gt;Policing and Society&lt;/i&gt; 30/2 (2020).">https://doi.org/'
                     '10.1111/1467.Jackson, W., ‘Researching the Policed’, <i>Policing and Society</i> '

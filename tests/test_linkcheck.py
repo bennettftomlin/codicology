@@ -1,14 +1,4 @@
-"""The four properties, and proof that they catch what counting cannot.
-
-The shelf gate counts links. The worst regression this pipeline has had was
-190 links that all resolved, all counted, and every one of which pointed at
-the wrong chapter's note — a count cannot see it, and did not.
-
-So the last test here does not argue that these checks would have caught it.
-It performs the injury: takes a healthy book, rebinds a later chapter's
-markers to the first chapter's notes number for number, confirms the link
-count is untouched, and fails if the checks stay quiet.
-"""
+"""The four link properties, and proof that they catch what counting cannot."""
 import sys, os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "tools"))
 
@@ -18,11 +8,6 @@ import linkcheck
 
 
 def book(chapters):
-    """A book as pages: prose pages of markers, then the notes section.
-
-    chapters is [(n_notes, first_body_page)] — one group per chapter, each
-    numbering its notes from 1, exactly as a real book does.
-    """
     pages, notes = {}, []
     for g, (count, first) in enumerate(chapters):
         for k in range(count):
@@ -63,27 +48,22 @@ def test_a_note_nothing_points_to_is_caught():
 
 def test_chapters_whose_notes_run_backwards_are_caught():
     pages = book([(3, 10), (3, 20)])
-    pages[900], pages[901] = pages[901], pages[900]      # notes sections swapped
+    pages[900], pages[901] = pages[901], pages[900]
     assert linkcheck.properties(pages)["order"]
 
-
-# ── the injury ───────────────────────────────────────────────────────────────
 
 def test_the_regression_a_count_cannot_see():
     pages = book([(6, 10), (6, 20), (6, 30)])
     clean = linkcheck.properties(pages)
     assert not clean["span"]
 
-    # Chapter THREE's markers rebound to chapter one's notes, number for
-    # number, with chapter two left correct -- the shape the real regression
-    # took, where some chapters bound rightly and some did not. Each link
-    # still resolves; each shows the number its entry shows.
+    # Chapter three's markers rebound to chapter one's notes, number for number; each link still resolves.
     hurt = {i: t.replace('href="page_0902.xhtml#note-g2-',
                          'href="page_0900.xhtml#note-g0-')
             for i, t in pages.items()}
     bad = linkcheck.properties(hurt)
-    assert bad["links"] == clean["links"]          # the count is untouched
-    assert not bad["digits"]                       # and every number agrees
+    assert bad["links"] == clean["links"]  # the count is untouched
+    assert not bad["digits"]  # and every number agrees
     assert bad["span"], "mis-grouping must show as one chapter's markers " \
                         "spanning another's"
     assert bad["unreached"], "and as notes no marker reaches"

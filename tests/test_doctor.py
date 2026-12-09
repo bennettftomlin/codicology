@@ -1,10 +1,4 @@
-"""doctor tells the truth about an environment, cheaply by default.
-
-The quick report must never import torch or surya — it is the gate a GUI
-runs before every conversion. The --full smoke test exists because the
-expensive failure is invisible to imports: a surya 0.2x without llama-server
-imports cleanly and fails on the first real page.
-"""
+"""doctor tells the truth about an environment, cheaply by default; the quick report never imports torch or surya."""
 import json
 
 import pytest
@@ -119,8 +113,6 @@ def test_human_mode_ends_with_a_verdict(capsys):
     assert out.splitlines()[-1].startswith("VERDICT:")
 
 
-# ── which OpenCV imports ─────────────────────────────────────────────────────
-
 def _with_opencv(monkeypatch, tmp_path, wheels, version, pin):
     """An environment whose cv2 directory was last written by `version`."""
     monkeypatch.setattr(doctor.shutil, "which",
@@ -145,8 +137,6 @@ def _with_opencv(monkeypatch, tmp_path, wheels, version, pin):
 
 def test_two_opencv_wheels_are_named_with_the_one_that_won(monkeypatch,
                                                            tmp_path):
-    """The state this project's own dependency line produced: pip lists
-    Surya's pinned wheel as installed, and cv2 is the other one."""
     _with_opencv(monkeypatch, tmp_path,
                  {"opencv-python-headless": "4.11.0.86",
                   "opencv-python": "5.0.0.93"},
@@ -203,13 +193,8 @@ def test_suryas_pin_is_read_from_its_own_metadata(monkeypatch):
     assert doctor._surya_opencv_pin() is None
 
 
-# ── the rectifier ────────────────────────────────────────────────────────────
-
 def test_the_rectifier_is_reported_and_its_absence_is_not_a_problem(
         monkeypatch, capsys):
-    """This line used to import a module that no longer exists, inside a
-    try that hid the failure, so the doctor said nothing about geometry at
-    all: someone photographing a book was told "ready" without it."""
     monkeypatch.setattr(doctor.shutil, "which", lambda name: f"/usr/bin/{name}")
     monkeypatch.setattr(doctor, "_pkg_version",
                         lambda name: None if name in ("transformers",
@@ -233,12 +218,8 @@ def test_the_rectifier_is_reported_when_it_is_there(monkeypatch, capsys):
     assert doctor._rectifier() == {"present": True, "missing": []}
 
 
-# ── the second reader ────────────────────────────────────────────────────────
-
 def test_no_second_reader_is_neither_a_problem_nor_a_warning(monkeypatch, tmp_path,
                                                             capsys):
-    """It is optional: an environment without the model is as ready as it
-    was, and says where the model would go."""
     from codicology import second
     monkeypatch.setattr(second, "DEFAULT_DIR", str(tmp_path / "none"))
     monkeypatch.delenv(second.MODEL_ENV, raising=False)

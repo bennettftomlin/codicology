@@ -1,8 +1,4 @@
-"""What the property tests of model.sync_page found, shrunk to named cases.
-
-Each is marked xfail (strict) until the carrying is mended: when one starts
-to pass, the mark comes off and it stays as an ordinary test.
-"""
+"""Cases the page-sync property tests found, pinned by name."""
 import pytest
 
 from codicology.model import Block, Page, sync_page
@@ -24,8 +20,6 @@ def _carried(htmls, new):
     ("<blockquote><p>HEAD</p></blockquote>", "<blockquote><p>the text</p></blockquote>"),
 ])
 def test_a_block_cut_whole_from_the_top_keeps_the_next_its_label_whatever_it_opens_with(head, para):
-    """The case fixed for "<p>…" over "<p>the sentence…" (test_page_blocks),
-    where the next block opens with two tags instead of one."""
     assert _carried([head, para], para) == (0, [("L0", ""), ("L1", para)])
 
 

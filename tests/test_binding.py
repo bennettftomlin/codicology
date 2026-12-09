@@ -1,12 +1,4 @@
-"""Pages bound into chapters, and taken apart again.
-
-One file to a page makes a reading system start a new screen wherever the
-paper ran out, which on one shelf is inside a sentence at 18,663 of 37,359
-page turns. Bound, a paragraph that runs over the page is one paragraph,
-and what stood at the foot of the page waits until it has ended. Everything
-that checks a book still reads pages, so the binding has to come apart
-exactly: what unbind() gives back is what bind() was given.
-"""
+"""Pages bound into chapters, and taken apart again: unbind() gives back exactly what bind() was given."""
 import re
 import zipfile
 
@@ -21,8 +13,6 @@ FOLIO = '<span epub:type="pagebreak" role="doc-pagebreak" id="pgb-%04d" aria-lab
 def _back(pages):
     return B.unbind(B.bind(pages))
 
-
-# ── a paragraph that runs over the page ──────────────────────────────────────
 
 def test_a_sentence_that_runs_over_the_page_is_one_paragraph():
     pages = [(7, "<p>It was a bright cold day in April, and the clocks were</p>"),
@@ -107,8 +97,6 @@ def test_a_compound_broken_at_its_hyphen_keeps_it_and_is_given_no_space():
 
 
 def test_a_word_broken_at_the_foot_of_the_page_is_one_word():
-    """The build mends these where the page ends on the word; where notes or
-    a figure follow the paragraph, the word was left in two."""
     feet = '<hr/><p id="fn-p0001-n1"><a href="#fnref-p0001-n1">1</a> Moody, 1904.</p>'
     pages = [(1, "<p>estimates of the 1900 con-</p>" + feet),
              (2, (FOLIO % (2, 344)) + "<p>centration, industry by industry.</p>")]
@@ -137,8 +125,6 @@ def test_a_dash_with_a_space_before_it_has_one_after():
 
 
 def test_lines_are_not_a_sentence():
-    """An index is set as lines; the last entry of one page and the first of
-    the next are two entries."""
     pages = [(1, "<p>policy ineffectiveness. See Rational<br/>Expectations Hypothesis<br/>politicians 84–5</p>"),
              (2, "<p>politics, rational choice theory in. See<br/>Public Choice</p>")]
     assert "pg-joined" not in B.bind(pages)
@@ -160,8 +146,6 @@ def test_a_heading_a_list_or_a_blank_leaf_is_never_run_into():
         assert "pg-joined" not in B.bind(pages)
         assert _back(pages) == pages
 
-
-# ── what stood at the foot of the page ───────────────────────────────────────
 
 FEET = ('<hr/><p id="fn-p0001-n1"><a href="#fnref-p0001-n1">1</a> See the '
         'report of the committee.</p>')
@@ -223,8 +207,6 @@ def test_a_figure_is_stepped_round_only_for_a_sentence_plainly_unfinished():
     assert "pg-joined" not in B.bind(pages)
 
 
-# ── taken apart again ────────────────────────────────────────────────────────
-
 def test_every_page_begins_at_its_own_mark_and_keeps_its_number():
     pages = [(4, (FOLIO % (4, 1)) + "<h1>One</h1><p>It began.</p>"),
              (5, (FOLIO % (5, 2)) + "<p>It went on.</p>"),
@@ -237,7 +219,6 @@ def test_every_page_begins_at_its_own_mark_and_keeps_its_number():
 
 
 def test_the_marks_are_read_however_the_file_was_written_out():
-    """A library that writes the file may close an empty element in place."""
     flow = B.bind([(1, "<p>It was a bright cold day in April, and the clocks were</p>"),
                    (2, "<p>striking thirteen.</p>")])
     written = flow.replace("></span>", "/>")
@@ -251,8 +232,6 @@ def test_the_pieces_of_a_page_at_its_top_level():
     assert [t for t, _ in B.blocks(body)] == ["p", "hr", "ul", "", "img", "div"]
     assert "".join(h for _, h in B.blocks(body)) == body
 
-
-# ── a whole book, written either way ─────────────────────────────────────────
 
 XHTML = ('<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/'
          '1999/xhtml"><head><title>t</title></head><body>{}</body></html>')
@@ -284,7 +263,6 @@ def test_a_books_pages_are_the_same_whichever_way_it_was_written(tmp_path):
 
 def test_files_begin_where_chapters_do_and_never_inside_a_sentence():
     files = B.plan_files(PAGES, starts={0, 2, 5})
-    # page 2 is the middle of a sentence: no file begins there
     assert [[p for p, _ in f] for f in files] == [[0, 1, 2], [5]]
 
 
@@ -306,8 +284,6 @@ def test_links_follow_their_pages_into_the_files_they_are_bound_in():
         '<a href="ch_0010.xhtml#page-0012">xii</a> <a href="#fn-p1-n1">1</a> '
         '<a href="page_0999.xhtml#x">gone</a>')
 
-
-# ── a book as the build writes it, bound and taken apart ─────────────────────
 
 BOOK = [
     (0, "<h1>A Book</h1>"),
@@ -359,19 +335,16 @@ def test_a_built_book_is_bound_by_its_chapters_and_loses_nothing(tmp_path):
     got = _members(path)
     assert sorted(n for n in got if "ch_" in n or "page_" in n) == [
         "EPUB/ch_0000.xhtml", "EPUB/ch_0001.xhtml", "EPUB/ch_0003.xhtml"]
-    # the pages are the pages they were, but for where their links point
     after = B.page_bodies(path)
     assert set(after) == set(before)
     for i in before:
         a = re.sub(r'href="[^"]*"', "", B._norm(before[i]))
         assert re.sub(r'href="[^"]*"', "", B._norm(after[i])) == a
-    # the chapter's file carries the chapter's name; the sentence is whole
     one = got["EPUB/ch_0001.xhtml"]
     assert "<title>One</title>" in one
     assert re.search(r'the clocks were <span class="pg pg-joined" id="page-0002"></span>'
                      r'<span epub:type="pagebreak"[^>]*aria-label="4"\s*/>striking thirteen', one)
     assert one.index("striking thirteen") < one.index("As the clocks of the period")
-    # every file of the book is one a strict reader will open
     import xml.etree.ElementTree as ET
     for name, text in got.items():
         ET.fromstring(text.encode("utf-8"))
@@ -382,17 +355,16 @@ def test_links_and_the_page_list_lead_where_they_led(tmp_path):
     B.bind_epub(path)
     got = _members(path)
     one = got["EPUB/ch_0001.xhtml"]
-    assert 'href="ch_0003.xhtml#bib-1"' in one       # to a thing on a page
-    assert 'href="ch_0001.xhtml"' in one             # to the page a file opens with
+    assert 'href="ch_0003.xhtml#bib-1"' in one
+    assert 'href="ch_0001.xhtml"' in one
     nav = got["EPUB/nav.xhtml"]
     assert 'href="ch_0001.xhtml">One<' in nav and 'href="ch_0003.xhtml">Two<' in nav
     assert 'href="ch_0001.xhtml#pgb-0002">4<' in nav
     assert 'href="ch_0003.xhtml#pgb-0004">6<' in nav
     assert 'src="ch_0003.xhtml"' in got["EPUB/toc.ncx"]
     opf = got["EPUB/content.opf"]
-    assert opf.count(".xhtml") == 4 and "page_" not in opf      # three files and the contents
+    assert opf.count(".xhtml") == 4 and "page_" not in opf
     assert opf.count("<itemref") == 4
-    # and every name a link points at is in the file it points at
     for text in got.values():
         for f, frag in re.findall(r'(?:href|src)="(ch_\d{4}\.xhtml)(?:#([^"]*))?"', text):
             assert not frag or f'id="{frag}"' in got["EPUB/" + f]
@@ -403,7 +375,7 @@ def test_a_bound_book_comes_apart_into_the_book_it_was(tmp_path):
     before, files = B.page_bodies(path), _members(path)
     bound = str(tmp_path / "bound.epub")
     B.bind_epub(path, out=bound)
-    assert B.page_bodies(path) == before             # the original is untouched
+    assert B.page_bodies(path) == before
     back = str(tmp_path / "back.epub")
     assert B.unbind_epub(bound, out=back) == {"pages": 5, "files": 3}
     assert B.same_pages(sorted(B.page_bodies(back).items()), sorted(before.items()))
@@ -416,7 +388,7 @@ def test_a_bound_book_comes_apart_into_the_book_it_was(tmp_path):
 
 def test_a_book_with_no_chapters_named_is_cut_where_pages_end_their_paragraphs(tmp_path):
     pages = [(i, f"<p>Page {i} ends its paragraph.</p>") for i in range(7)]
-    path = _built(tmp_path, pages, toc=None)         # the contents is the list of its pages
+    path = _built(tmp_path, pages, toc=None)
     st = B.bind_epub(path, most=3)
     assert (st["pages"], st["files"]) == (7, 3)
     nav = _members(path)["EPUB/nav.xhtml"]
@@ -433,9 +405,6 @@ def test_a_book_is_not_bound_twice_and_one_never_built_here_is_refused(tmp_path)
 
 
 def test_a_page_that_would_make_a_broken_file_leaves_the_book_as_it_was(tmp_path):
-    """The recogniser once wrote a link whose address never closed; the page
-    was a file no strict reader opens, and bound in it would have taken a
-    chapter with it."""
     path = _built(tmp_path)
     with zipfile.ZipFile(path) as z:
         members = [(i, z.read(i.filename)) for i in z.infolist()]
@@ -456,8 +425,6 @@ def test_one_name_on_two_pages_of_a_file_is_refused(tmp_path):
         B.bind_epub(_built(tmp_path, pages, toc=None))
 
 
-# ── the checks go on reading pages ───────────────────────────────────────────
-
 def test_the_checks_read_the_same_pages_from_a_bound_book(tmp_path):
     from codicology import adjudicate, compare
     path = _built(tmp_path)
@@ -475,13 +442,11 @@ def test_a_correction_lands_on_its_page_in_a_bound_book(tmp_path):
     path = _built(tmp_path)
 
     def fix(page, old, new):
-        """The decision a review sheet exports, addressed as it addresses
-        one: by the word's place among the words of its page."""
+        """The decision a review sheet exports: the word is addressed by its place among its page's words."""
         toks = adj.tokens(html.unescape(re.sub(r"<[^>]+>", " ", dict(BOOK)[page])))
         return {"page": page, "old": old, "new": new, "source": "human",
                 "rung": "human", **adj.site_address(toks, toks.index(old))}
 
-    # recorded against the book a file to a page, applied to it bound
     rows = [fix(2, "thirteen", "fourteen"), fix(1, "bright", "dull")]
     B.bind_epub(path)
     dec = tmp_path / "d.json"
@@ -492,14 +457,11 @@ def test_a_correction_lands_on_its_page_in_a_bound_book(tmp_path):
     assert "striking fourteen." in pages[2] and "thirteen" not in pages[2]
     assert "a dull cold day" in pages[1]
     one = _members(path)["EPUB/ch_0001.xhtml"]
-    # still one sentence, still one file, and nothing else moved
     assert re.search(r"the clocks were <span[^>]*pg-joined[^>]*></span><span[^>]*/>striking fourteen", one)
     assert one.count('id="page-0002"') == 1 and "<title>One</title>" in one
     import xml.etree.ElementTree as ET
     ET.fromstring(one.encode("utf-8"))
 
-
-# ── the commands ─────────────────────────────────────────────────────────────
 
 def test_convert_binds_the_book_it_built_unless_asked_not_to(tmp_path, monkeypatch, capsys):
     from codicology import pipeline as P
@@ -548,8 +510,6 @@ def test_the_bind_and_unbind_verbs(tmp_path, capsys):
     assert B.same_pages(sorted(B.page_bodies(back).items()), sorted(before.items()))
 
 
-# ── where the reader had got to ──────────────────────────────────────────────
-
 def _with_bookmarks(path, raw):
     with zipfile.ZipFile(path, "a") as z:
         z.writestr(B.BOOKMARKS, raw)
@@ -565,8 +525,6 @@ def _last_read(path):
 
 
 def test_the_readers_place_goes_with_its_page(tmp_path):
-    """Calibre keeps where the reader stopped as a file of the spine and
-    steps into it; bound, that file is another file."""
     import base64
     import json
     path = _built(tmp_path)
@@ -587,11 +545,9 @@ def test_the_readers_place_goes_with_its_page(tmp_path):
     assert got[0]["timestamp"] == rows[0]["timestamp"] and got[1]["title"] == "Two"
     with zipfile.ZipFile(path) as z:
         assert [B.page_at(z, r["pos"]) for r in got] == [2, 3]
-        # a place further down the bound file is on the page that is there
         assert B.page_at(z, "epubcfi(/6/2/4/6/5:12)") == 2
         assert B.page_at(z, "epubcfi(/6/2/4/6/1:12)") == 1
         assert B.page_at(z, "epubcfi(/6/2/4/4/1:2)") == 1
-    # and taken apart, the reader is at the top of the page they were on
     B.unbind_epub(path)
     assert [r["pos"] for r in _last_read(path)] == ["epubcfi(/8/2/4)", "epubcfi(/10/2/4)"]
 
@@ -626,12 +582,7 @@ def test_a_place_in_the_library_is_carried_from_one_copy_to_the_other(tmp_path):
         ["epubcfi(/6/2/4/6/2)", None, None]
 
 
-# ── found by a second reading of the code ────────────────────────────────────
-
 def test_a_name_is_looked_for_in_the_file_its_link_names(tmp_path):
-    """A name need only be the one of its kind in its file. Two chapters
-    that each have an "x" are bound without complaint; taken apart, a link
-    to the second chapter's must not come out as a link to the first's."""
     pages = [(0, '<h1>One</h1><p id="x">The first chapter ends here.</p>'),
              (1, '<p>It has a second page, and a <a href="page_0003.xhtml#x">link that led nowhere</a>.</p>'),
              (2, '<h1>Two</h1><p id="x">The second chapter ends here.</p>'),
@@ -757,13 +708,10 @@ def test_the_original_is_kept_and_a_stale_decision_reported_on_a_bound_book(tmp_
     assert "page 40 is not a page of this book" in said and "applied 1 correction(s), 2 stale" in said
     assert open(path + ".preapply", "rb").read() == bound
     assert "striking fourteen." in B.page_bodies(path)[2]
-    # recorded against another count of pages, nothing is touched
     dec.write_text(json.dumps({"page_files": 9, "decisions": [good]}))
     after = open(path, "rb").read()
     assert review.apply_decisions(path, str(dec))["refused"] and open(path, "rb").read() == after
 
-
-# ── a page's mark never stands inside a word ─────────────────────────────────
 
 INSIDE = re.compile(r'[^\s>]<span class="pg[^>]*></span>(?:<span[^>]*epub:type="pagebreak"[^>]*>(?:</span>)?)*[^\s<]')
 
@@ -806,8 +754,6 @@ def test_a_word_broken_at_each_of_two_turns():
 
 
 def test_a_book_bound_before_the_mark_was_moved_is_still_read():
-    """As books were bound on 11 and 12 November 2026: the mark at the
-    break, inside the word."""
     pages = [(1, "<p>estimates of the 1900 con-</p>"),
              (2, (FOLIO % (2, 344)) + "<p>centration, industry by industry.</p>")]
     old = ('<span class="pg" id="page-0001"></span><p>estimates of the 1900 con'
@@ -858,11 +804,9 @@ def test_a_bound_book_is_bound_again_by_the_rules_as_they_now_are(tmp_path, caps
     again = _members(path)
     assert not INSIDE.search(again["EPUB/ch_0000.xhtml"])
     assert "1900 concentration,<span" in again["EPUB/ch_0000.xhtml"]
-    # the pages are the pages they were, and nothing else in the book moved
     assert B.page_bodies(path) == pages
     assert {n: t for n, t in again.items() if "ch_0000" not in n} == {n: t for n, t in old.items() if "ch_0000" not in n}
     assert again == new
-    # a second time changes nothing; the verb says what it did
     assert B.rebind_epub(path)["changed"] == 0
     assert cli.main(["rebind", path]) == 0
     assert "0 of 2 file(s) bound again differently (3 pages, all as they were)" in capsys.readouterr().out

@@ -1,4 +1,4 @@
-"""Small defects from the audit of 2026-11-10, each with the case that showed it."""
+"""Small defects, each with the case that showed it."""
 import gzip
 import os
 import re
@@ -12,8 +12,6 @@ from PIL import Image
 from test_counting_tables import PageBackend
 from codicology import witness as witness_mod
 
-
-# ── a chapter's number ends where it ends ────────────────────────────────────
 
 @pytest.mark.parametrize("head", [
     "<h1>Chapter Introduction</h1>",        # was chapter I, "ntroduction"
@@ -45,10 +43,7 @@ def test_chapter_introduction_keeps_its_title(vtb):
     assert "Chapter I." not in bodies[0]
 
 
-# ── a page's language is the book's ──────────────────────────────────────────
-
 def test_every_page_carries_the_books_language(vtb, tmp_path):
-    """Each page was stamped lang="en" whatever --lang said."""
     paths = []
     for i in range(2):
         p = tmp_path / f"page_{i:04d}.png"
@@ -71,8 +66,6 @@ def test_every_page_carries_the_books_language(vtb, tmp_path):
         assert re.search(r'<html[^>]*\blang="de"', page), page[:200]
         assert 'lang="en"' not in page
 
-
-# ── the output may not be the book being read ────────────────────────────────
 
 def _pdf(path):
     Image.new("RGB", (300, 400), "white").save(path, "PDF")
@@ -107,12 +100,8 @@ def test_an_epub_named_as_the_source_is_refused_too(vtb, tmp_path,
     assert "is the --pages-from source itself" in str(stop.value)
 
 
-# ── a spread without scikit-image ────────────────────────────────────────────
-
 def test_a_spread_is_cut_straight_when_the_seam_finder_is_absent(
         vtb, make_spread, monkeypatch, capsys):
-    """scikit-image is in the `geometry` extra and was imported here without
-    asking: a photographed spread ended the capture in an ImportError."""
     spread = make_spread()
     with_it = vtb._gutter_path(spread)
 
@@ -128,8 +117,6 @@ def test_a_spread_is_cut_straight_when_the_seam_finder_is_absent(
     said = capsys.readouterr().out
     assert said.count("scikit-image is not installed") == 1, "said once"
 
-
-# ── a cache cut short ────────────────────────────────────────────────────────
 
 def test_a_truncated_cache_is_a_cold_cache(vtb, tmp_path):
     path = str(tmp_path / "c.ocr.gz")

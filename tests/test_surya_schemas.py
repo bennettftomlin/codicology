@@ -1,13 +1,4 @@
-r"""Surya's guided schemas must be ones llama.cpp can compile.
-
-Surya 0.22.1 ships its layout box pattern as `^\d{1,4} \d{1,4} \d{1,4}
-\d{1,4}$`, and llama.cpp's schema-to-grammar converter has no `\d`: every
-guided layout request came back "failed to parse grammar" with no boxes.
-Layout is surya's fallback for a page whose full-page read fails, so for
-two months that fallback read nothing. The patterns are judged here by a model of
-llama.cpp's own escape rule — not by looking for `\d` — so a later surya
-pattern using `\w` or `\s` fails too.
-"""
+"""Surya's guided schemas must be ones llama.cpp can compile, judged by a model of its escape rule."""
 import re
 import sys
 import types
@@ -18,8 +9,7 @@ from codicology import pipeline as vtb
 
 prompts = pytest.importorskip("surya.inference.prompts")
 
-# llama.cpp common/json-schema-to-grammar.cpp (master, 2026-09-29):
-# gbnf_escape_length and ESCAPED_IN_REGEXPS_BUT_NOT_IN_LITERALS
+# llama.cpp common/json-schema-to-grammar.cpp: gbnf_escape_length, ESCAPED_IN_REGEXPS_BUT_NOT_IN_LITERALS
 _GBNF_ESC = set("trn\\\"[]-")
 _HEX = {"x": 2, "u": 4, "U": 8}
 _REGEX_ONLY = set("^$.[]()|{}*+?")
@@ -65,9 +55,7 @@ def _props():
 
 @pytest.fixture
 def stock():
-    """Surya's patterns as shipped, put back after each test — the repair
-    is in place and process-wide, so a test that ran it would otherwise
-    hide the defect from the next."""
+    """Surya's patterns as shipped, put back after each test."""
     saved = {n: p["pattern"] for n, p in _props()}
     shipped = {n: p.replace("[0-9]", r"\d") for n, p in saved.items()}
     for n, p in _props():

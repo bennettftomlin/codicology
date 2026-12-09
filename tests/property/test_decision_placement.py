@@ -1,16 +1,4 @@
-"""A reviewer's saved corrections, placed on any page.
-
-The contract (review.apply_page_decisions, _locate; decisions.
-apply_reviewer_decisions): a correction is addressed to one word of its
-page — its ordinal among all the page's instances of the token, and the
-words either side (adjudicate.site_address). It lands on that word and
-nowhere else; a decision that cannot be placed with certainty is stale,
-reported and left as read, never guessed at; deletions run before swaps;
-every swap is located on the same text before any is written.
-
-Decisions here are made the way a sheet makes them: from a generated
-page's own token stream, through site_address.
-"""
+"""A reviewer's saved corrections land on the word they were addressed to, or are reported stale."""
 import html
 import json
 import os
@@ -36,7 +24,6 @@ def _toks(body):
 
 
 def _fix(toks, i, new, page=0):
-    """The row a sheet exports for the i-th word of a page."""
     return {"page": page, "old": toks[i], "new": new, "source": "human",
             "rung": "human", **adj.site_address(toks, i)}
 
@@ -46,23 +33,17 @@ def _continues(ch):
 
 
 def _whole(folded, at, n):
-    """The token at folded[at:at+n] is a whole printed word: no letter or
-    accent runs on from either end (the documented meaning of a piece of
-    a longer word)."""
     return not ((at > 0 and _continues(folded[at - 1]))
                 or (at + n < len(folded) and _continues(folded[at + n])))
 
 
 def _editable(body):
-    """The token indices a correction can certainly be written at."""
     folded, words = adj.page_words(body)
     return [k for k, (t, lo, hi, at) in enumerate(words)
             if lo is not None and _whole(folded, at, len(t))]
 
 
 def _expected(body, edits):
-    """The body with each (token index, new) written over that word's span
-    — the word's own markup, nothing else."""
     words = adj.page_words(body)[1]
     out = body
     for k, new in sorted(edits, key=lambda e: -words[e[0]][1]):
@@ -81,8 +62,6 @@ def page_and_site(draw, vocab=VOCAB, breaks=True):
     return body, i, new
 
 
-# ── one correction ───────────────────────────────────────────────────────
-
 @pytest.mark.parametrize("gen", GENERATIONS)
 @given(data=st.data())
 def test_a_correction_lands_on_its_word_and_nowhere_else(gen, data):
@@ -99,11 +78,6 @@ def test_a_correction_lands_on_its_word_and_nowhere_else(gen, data):
 @pytest.mark.parametrize("gen", GENERATIONS)
 @given(data=st.data())
 def test_applying_the_same_correction_again_changes_nothing(gen, data):
-    """`codicology apply` works in place, and a reviewer who goes back to
-    the sheet exports the earlier decisions again with the new ones.
-
-    Here the reviewer's word is one the file's tokeniser reads as a word;
-    the next test covers one it cannot see."""
     with adj.tokens_as(gen):
         body, i, new = data.draw(page_and_site())
         assume(adj.tokens(new))
@@ -115,7 +89,7 @@ def test_applying_the_same_correction_again_changes_nothing(gen, data):
         assert why2 is not None
 
 
-INVISIBLE = {None: ["1", "8", "&c.", "ἄλλος", "λόγος"],   # Greek: not Latin-1
+INVISIBLE = {None: ["1", "8", "&c.", "ἄλλος", "λόγος"],  # Greek: not Latin-1
              adj.TOKENS: ["1", "8", "&c.", "0"]}
 
 
@@ -125,8 +99,7 @@ INVISIBLE = {None: ["1", "8", "&c.", "ἄλλος", "λόγος"],   # Greek: no
 def test_a_correction_to_an_invisible_reading_is_not_applied_twice(gen, data):
     with adj.tokens_as(gen):
         new = data.draw(st.sampled_from(INVISIBLE[gen]))
-        # "&c." shows the tokens a "c": that one is guarded as any visible
-        # reading is (the same neighbours around `new`)
+        # "&c." shows the tokens a "c": guarded as any visible reading is
         assume(not adj.tokens(new))
         body, i, _ = data.draw(page_and_site())
         row = _fix(_toks(body), i, new)
@@ -153,9 +126,6 @@ def test_l_to_1_applied_twice_leaves_the_second_l(gen, new):
 @pytest.mark.parametrize("gen", GENERATIONS)
 @given(data=st.data())
 def test_an_edit_away_from_the_word_does_not_move_it(gen, data):
-    """An edit outside the recorded neighbours — a word that was not an
-    instance of the corrected one, now read as something else — leaves the
-    correction landing on the same word."""
     with adj.tokens_as(gen):
         body, i, new = data.draw(page_and_site())
         toks = _toks(body)
@@ -171,8 +141,6 @@ def test_an_edit_away_from_the_word_does_not_move_it(gen, data):
         note(f"edited: {edited!r}")
         got, (why,) = review.apply_page_decisions(edited, [row])
         assert why is None, why
-        # the corrected word's own markup, moved by the edit if it stood
-        # before it
         _, wlo, whi, _ = words[i]
         shift = len(edited) - len(body) if hi <= wlo else 0
         want = (edited[:wlo + shift] + html.escape(new, quote=False)
@@ -183,10 +151,6 @@ def test_an_edit_away_from_the_word_does_not_move_it(gen, data):
 @pytest.mark.parametrize("gen", GENERATIONS)
 @given(data=st.data())
 def test_a_word_whose_neighbours_have_changed_is_not_corrected(gen, data):
-    """More than half of the recorded neighbours read otherwise now: that
-    instance is no longer certainly the one the reviewer saw. It is never
-    corrected — and where the page prints the word only there, the
-    decision is stale."""
     with adj.tokens_as(gen):
         body, i, new = data.draw(page_and_site())
         toks = _toks(body)
@@ -211,9 +175,6 @@ def test_a_word_whose_neighbours_have_changed_is_not_corrected(gen, data):
         if toks.count(toks[i]) == 1:
             assert why is not None and got == changed
         elif why is None and adj.tokens(new) == [new]:
-            # it may have gone to another instance (see the finding on
-            # half-matching instances), but never to this one; every edit
-            # here is one word for one, so the word is still the i-th
             assert _toks(got)[i] == toks[i]
 
 
@@ -224,10 +185,6 @@ def test_a_word_whose_neighbours_have_changed_is_not_corrected(gen, data):
 @pytest.mark.parametrize("gen", GENERATIONS)
 @given(data=st.data())
 def test_a_word_that_is_gone_is_never_placed_elsewhere(gen, data):
-    """The page now reads something else where the corrected word stood
-    (the build read it differently). The correction is stale — or, if the
-    page reads the reviewer's own word there, already in — never written
-    over another instance of the old word."""
     with adj.tokens_as(gen):
         body, i, new = data.draw(page_and_site())
         toks = _toks(body)
@@ -249,19 +206,14 @@ def test_a_gone_word_is_stale_not_moved_to_a_half_matching_instance():
     row = _fix(_toks(body), 1, "navvy")
     changed = body.replace("navy", "nayy", 1)
     got, (why,) = review.apply_page_decisions(changed, [row])
-    # actual: why is None and got reads "... see navvy and the end of it"
     assert why is not None and got == changed, got
 
 
-# ── look-alike places ────────────────────────────────────────────────────
-
-SENTINEL = "Qwertz"     # a word printed once, at the head of the page
+SENTINEL = "Qwertz"
 
 
 @st.composite
 def repeated_phrase_page(draw, vocab=VOCAB):
-    """A page printing the same nine-word phrase twice (and maybe more
-    around it), so the corrected word's whole address fits two places."""
     words = draw(st.lists(st.sampled_from(vocab), min_size=9, max_size=9))
     phrase = " ".join(words)
     lead = [SENTINEL] + draw(st.lists(st.sampled_from(vocab), max_size=6))
@@ -278,7 +230,7 @@ def test_identical_addresses_are_told_apart_by_the_ordinal(gen, data, second):
         whole = [w for w in VOCAB if adj.tokens(w) == [w.translate(adj._TYPO)]]
         body, a, b = data.draw(repeated_phrase_page(whole))
         toks = _toks(body)
-        assume(len(toks) == b + 9)   # every word one token, in this script
+        assume(len(toks) == b + 9)
         i = (b if second else a) + 4
         assume(i in _editable(body))
         new = data.draw(st.sampled_from(FRESH))
@@ -287,8 +239,7 @@ def test_identical_addresses_are_told_apart_by_the_ordinal(gen, data, second):
         got, (why,) = review.apply_page_decisions(body, [row])
         assert why is None, why
         assert got == _expected(body, [(i, new)])
-        # once the page has lost a run, the ordinal counts a page that is
-        # gone: the look-alikes must not be guessed between
+        # with a run lost, the ordinal counts a gone page: look-alikes must not be guessed between
         run = {"page": 0, "kind": "delete_run", "old": SENTINEL, "new": ""}
         got, why = review.apply_page_decisions(body, [run, row])
         assert why[0] is None
@@ -296,16 +247,9 @@ def test_identical_addresses_are_told_apart_by_the_ordinal(gen, data, second):
         assert SENTINEL not in got and new not in got
 
 
-# ── deletions ────────────────────────────────────────────────────────────
-
 @pytest.mark.parametrize("gen", GENERATIONS)
 @given(data=st.data())
 def test_a_deletion_removes_a_run_where_it_stands_or_nothing(gen, data):
-    """A run of the page's own words is removed whole, from a place the
-    page prints it, or reported stale — never a partial deletion.
-
-    Pages here have no line-break hyphens: with them, see the finding
-    pinned by test_a_deletion_never_takes_half_a_broken_word."""
     with adj.tokens_as(gen):
         body = data.draw(page_body(breaks=False))
         toks = _toks(body)
@@ -334,7 +278,6 @@ def test_a_deletion_never_takes_half_a_broken_word(gen):
                "new": ""}
         assert "port of the" in " ".join(_toks(body))
         got, (why,) = review.apply_page_decisions(body, [row])
-    # actual: "<p>the trans-\n goods; a port of the town</p>"
     assert why is not None or got == "<p>the trans-\nport of the goods; a town</p>", got
 
 
@@ -397,8 +340,6 @@ def test_a_swap_after_a_deletion_lands_on_its_word_or_is_stale(gen, data):
         if why[0] is not None:
             assert got == after
             return
-        # it landed: the deleted page with one word, an instance of the
-        # corrected one, swapped for the reviewer's
         want = _toks(after)
         got_t = _toks(got)
         assert len(got_t) == len(want) - 1 + len(adj.tokens(new))
@@ -407,13 +348,9 @@ def test_a_swap_after_a_deletion_lands_on_its_word_or_is_stale(gen, data):
             assert len(diff) == 1 and want[diff[0]] == toks[i]
 
 
-# ── several corrections ──────────────────────────────────────────────────
-
 @pytest.mark.parametrize("gen", GENERATIONS)
 @given(data=st.data())
 def test_corrections_on_one_page_do_not_interfere(gen, data):
-    """All located on the page as it was read, then written: each lands
-    where it would have landed alone, neighbours included."""
     with adj.tokens_as(gen):
         body = data.draw(page_body())
         ed = _editable(body)
@@ -430,8 +367,6 @@ def test_corrections_on_one_page_do_not_interfere(gen, data):
         assert why == [None] * len(rows), why
         assert got == _expected(body, list(zip(sites, news)))
 
-
-# ── rows from before words were addressed ────────────────────────────────
 
 @pytest.mark.parametrize("gen", GENERATIONS)
 @given(data=st.data())
@@ -457,8 +392,6 @@ def test_a_bare_row_lands_only_when_the_file_names_every_instance(gen, data):
             assert all(w is not None for w in why)
 
 
-# ── through the rebuild's door, with the file's generation ───────────────
-
 def _apply_file(body, rows, gen):
     meta = {"decisions": rows}
     if gen is not None:
@@ -477,11 +410,6 @@ def _apply_file(body, rows, gen):
 @pytest.mark.parametrize("gen", GENERATIONS)
 @given(data=st.data())
 def test_a_file_is_read_in_the_generation_it_was_made_in(gen, data):
-    """A file made under a generation places its rows under that
-    generation; written through apply_reviewer_decisions, a row made from
-    the page lands on its word. Under the old pattern a row naming a
-    fragment of a non-Latin-1 word (pl for plēthos) is stale, and nothing
-    is ever written inside a longer word."""
     body = data.draw(page_body())
     with adj.tokens_as(gen):
         folded, words = adj.page_words(body)
@@ -500,8 +428,7 @@ def test_a_file_is_read_in_the_generation_it_was_made_in(gen, data):
     else:
         assert counts == {"applied": 0, "stale": 1}
         assert got == body
-    # under any script, the page's words are its old words with at most
-    # the one changed
+    # under any script, the page's words are its old words with at most one changed
     with adj.tokens_as(adj.TOKENS):
         a, b = _toks(body), _toks(got)
     if got != body:
@@ -511,8 +438,6 @@ def test_a_file_is_read_in_the_generation_it_was_made_in(gen, data):
 
 @given(data=st.data())
 def test_an_nfd_page_takes_a_correction_made_from_it(data):
-    """The page's text decomposed (e + U+0304): a sheet made from that
-    page addresses NFD tokens, and the correction lands on them."""
     body = unicodedata.normalize("NFD", data.draw(page_body(breaks=False)))
     with adj.tokens_as(adj.TOKENS):
         ed = _editable(body)
@@ -536,8 +461,6 @@ def test_a_deletion_that_empties_a_block_drops_it(tag):
     assert got.rstrip() == "<p>the navy and</p>", got
 
 
-# ── what the page prints hard against the word ───────────────────────────
-
 PRE = ["", "", "8", "(", "“", "18", "["]
 SUF = ["", "", "8", ")", ".", ",", "”", "2)", "]"]
 
@@ -545,10 +468,6 @@ SUF = ["", "", "8", ")", ".", ",", "”", "2)", "]"]
 @pytest.mark.parametrize("gen", GENERATIONS)
 @given(data=st.data())
 def test_what_stands_against_the_word_is_not_written_twice(gen, data):
-    """A reviewer types the printed thing: the corrected word with the
-    marks and digits printed hard against it. Those are written once —
-    the page then prints exactly what the reviewer typed, where the word
-    stood (_fitted)."""
     with adj.tokens_as(gen):
         plain = [w for w in VOCAB if adj.tokens(w) == [w.translate(adj._TYPO)]
                  and "’" not in w]

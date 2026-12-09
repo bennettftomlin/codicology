@@ -1,16 +1,4 @@
-"""A page's reading is filed under what the page shows.
-
-It was filed under the SHA-256 of the page's file, and for a page rendered
-from a PDF that file is a PNG this pipeline wrote: the name depended on
-Pillow's encoder. A warm rebuild spent half its time encoding PNGs only to
-hash them, and a new encoder would have orphaned every rendered page's
-reading on the shelf.
-
-Now a PNG is named for its pixels and everything else for its bytes, and a
-cache written under the old names is brought over the first time each page
-is asked for — which needs the old name to be reproducible exactly, so the
-recipe is pinned here too.
-"""
+"""A page's reading is filed under what the page shows: a PNG by its pixels, anything else by its bytes."""
 import gzip
 import hashlib
 import io
@@ -52,8 +40,6 @@ def _entry(text):
 def _sha(data):
     return hashlib.sha256(data).hexdigest()
 
-
-# ── the name ─────────────────────────────────────────────────────────────────
 
 def test_a_png_is_named_for_its_pixels_not_its_encoding(tmp_path):
     quick, small = str(tmp_path / "quick.png"), str(tmp_path / "small.png")
@@ -100,8 +86,6 @@ def test_the_loaders_sidecar_is_the_name_and_a_damaged_one_is_not(tmp_path):
     assert vtb.page_key(page) == shown
 
 
-# ── the loader ───────────────────────────────────────────────────────────────
-
 def _leaf(n):
     return [("text", (50, 60 + 14 * k), f"Leaf {n}, line {k}, set in type.")
             for k in range(30)]
@@ -109,14 +93,11 @@ def _leaf(n):
 
 @pytest.fixture
 def book(tmp_path):
-    """Three pages, no two alike: pages that show the same thing share a
-    name, and a reading, as they always did."""
     return make_book(tmp_path / "book.pdf", [_leaf(n) for n in range(3)])
 
 
 def _as_every_earlier_build_wrote(pdf, i):
-    """The loader's own expression until now, kept here word for word: the
-    bytes of this file were the page's name in every cache on the shelf."""
+    """The loader's old expression, word for word: the file's bytes were the page's name in every old cache."""
     import pypdfium2 as pdfium
     buf = io.BytesIO()
     pdfium.PdfDocument(pdf)[i].render(
@@ -149,8 +130,6 @@ def test_the_old_name_is_the_old_files_hash(book, tmp_path):
 
 
 def test_a_page_lifted_out_as_a_png_is_named_for_its_pixels(tmp_path):
-    """A facsimile page that is not a JPEG is decoded by pdfium and encoded
-    again by Pillow on the way out, so its bytes are Pillow's too."""
     leaf = [("image", (0, 0, 466, 704), _png((1000, 1511), _printed))]
     pdf = make_book(tmp_path / "scan.pdf", [leaf])
     d = tmp_path / "pages"; d.mkdir()
@@ -159,11 +138,8 @@ def test_a_page_lifted_out_as_a_png_is_named_for_its_pixels(tmp_path):
     with Image.open(page) as im:
         assert im.size == (1000, 1511)
         assert open(page + ".key").read() == vtb._pixel_key(im)
-    # its old name was the file it still is
     assert vtb.former_page_key(page) == _sha(open(page, "rb").read())
 
-
-# ── a cache from before ──────────────────────────────────────────────────────
 
 def test_an_old_cache_serves_its_pages_and_is_refiled(book, tmp_path,
                                                       monkeypatch):
@@ -185,8 +161,7 @@ def test_an_old_cache_serves_its_pages_and_is_refiled(book, tmp_path,
     assert set(stored["pages"]) == {vtb.page_key(p) for p in pages}
     assert vtb.OCRCache.filed_by_bytes(path) is False
 
-    # the next build never asks what a page used to be called
-    from codicology import cache as cache_module   # where OCRCache asks it
+    from codicology import cache as cache_module
     monkeypatch.setattr(cache_module, "former_page_key",
                         lambda p: pytest.fail("the old name was asked for"))
     again = vtb.OCRCache(path, "surya", ["fr"])
@@ -206,8 +181,6 @@ def test_a_page_the_old_cache_never_read_is_a_miss(book, tmp_path):
 
 
 def test_a_photograph_keeps_the_name_it_had(tmp_path):
-    """Pages that came as JPEGs were always named for their bytes: found
-    where they are, and no longer counted among the ones to bring over."""
     page = str(tmp_path / "page_0000.jpg")
     _picture().save(page, "JPEG")
     path = str(tmp_path / "c.ocr.gz")
@@ -237,8 +210,6 @@ def test_filed_by_bytes_is_false_for_no_cache_and_for_a_broken_one(tmp_path):
     assert vtb.OCRCache.filed_by_bytes(str(broken)) is False
 
 
-# ── a whole cache at once ────────────────────────────────────────────────────
-
 def test_rekey_brings_a_cache_over_without_touching_a_reading(book, tmp_path,
                                                              capsys):
     path = str(tmp_path / "c.ocr.gz")
@@ -258,7 +229,6 @@ def test_rekey_brings_a_cache_over_without_touching_a_reading(book, tmp_path,
     assert sorted(json.dumps(e, sort_keys=True) for e in stored["pages"].values()) \
         == sorted(json.dumps(e, sort_keys=True) for e in old.values())
 
-    # a second pass has nothing to do, and a build finds every page
     before = open(path, "rb").read()
     assert vtb.rekey_cache(path, book)["refiled"] == 0
     assert open(path, "rb").read() == before
@@ -286,8 +256,6 @@ def test_the_rekey_verb(book, tmp_path, capsys):
 
 
 def test_two_pages_that_show_the_same_thing_share_one_reading(tmp_path):
-    """As they did under their bytes: 305 pages of one shelf book are held
-    by 293 readings."""
     pdf = make_book(tmp_path / "twins.pdf", [typeset_page(), typeset_page()])
     path = str(tmp_path / "c.ocr.gz")
     _old_cache(path, {_sha(_as_every_earlier_build_wrote(pdf, 0)):

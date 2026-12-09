@@ -1,10 +1,4 @@
-"""An embedded image faces the way the page draws it, not the way it is stored.
-
-FM 20-3's electromagnetic-spectrum chart is placed with a negative vertical
-scale. Taken as its own bytes it shipped upside down, and the confirmation
-check waved it through because a broad banded diagram correlates with its
-own reflection at thumbnail size. The placement matrix is the authority.
-"""
+"""An embedded image faces the way the page draws it (the placement matrix), not the way it is stored."""
 from PIL import Image
 
 from codicology import pipeline as vtb
@@ -28,7 +22,6 @@ def test_upright_placement_needs_no_turning(vtb_=None):
 
 
 def test_a_negative_vertical_scale_is_upside_down(vtb_=None):
-    """FM 20-3 page 13: a=423.1, d=-159.1."""
     assert vtb.native_orientation(_Obj(_M(a=423.1, d=-159.1))) == \
         [Image.FLIP_TOP_BOTTOM]
 
@@ -44,8 +37,7 @@ def test_both_negative_is_a_half_turn(vtb_=None):
 
 
 def test_rotation_declines_the_shortcut(vtb_=None):
-    """A rotated or skewed placement is not a flip, and guessing at one
-    would ship a picture at the wrong angle. The caller renders instead."""
+    """A rotated or skewed placement is not a flip; the caller renders instead."""
     assert vtb.native_orientation(_Obj(_M(a=0, b=1, c=-1, d=0))) is None
 
 

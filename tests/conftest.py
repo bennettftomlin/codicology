@@ -1,13 +1,4 @@
-"""Shared fixtures for the codicology pipeline tests.
-
-Everything here is synthetic and deterministic. Nothing reads a real book
-capture: a test that needs a forty-minute extraction is a test nobody runs.
-
-The fixture keeps its historical name — vtb, for video_to_book, the
-pipeline's name when it was a single script — because it appears in every
-test in this suite and renaming it would smear real history across six
-hundred assertion lines for nothing.
-"""
+"""Shared synthetic fixtures; `vtb` is the pipeline module under its old name, video_to_book."""
 import numpy as np
 import cv2
 import pytest
@@ -28,15 +19,7 @@ def _text_block(img, x0, y0, w, lines=16, gap=58, height=26, shade=35):
 
 @pytest.fixture
 def make_spread():
-    """
-    An open book on a dark desk: two text pages either side of a soft gutter.
-
-    The gutter is a shadow rather than a drawn line, because a hard-edged one is
-    read as the outer edge of a single page — detect_page then crops to the left
-    half and the facing page is lost without a word of complaint. That was a real
-    surprise while building this, and it is the reason the fixture is shaped the
-    way it is rather than the simplest way.
-    """
+    """An open book on a dark desk; the gutter is a soft shadow, since a hard line reads as a page edge."""
     def build(number=0, shift=0, blur=0, width=2000, height=1400):
         img = np.full((height, width, 3), 40, np.uint8)
         cv2.rectangle(img, (120 + shift, 90), (width - 120 + shift, height - 90),
@@ -70,7 +53,6 @@ def make_page():
 
 @pytest.fixture
 def write_images(tmp_path):
-    """Write frames to disk as IMG_0000.jpg… and hand back the folder."""
     def build(frames, name="shots"):
         d = tmp_path / name
         d.mkdir(exist_ok=True)
@@ -95,7 +77,6 @@ def fake_img2pdf():
 
 @pytest.fixture
 def page_files(tmp_path):
-    """N page images on disk, each carrying its own index as its only content."""
     def build(n, texts=None):
         paths = []
         for i in range(n):

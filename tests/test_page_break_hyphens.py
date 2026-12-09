@@ -1,10 +1,4 @@
-"""Words split across page turns rejoin; everything doubtful stays printed.
-
-Eagle measured the need: sixty pages ending mid-word, Rus- | sia in
-Beginnings among them, unfindable by search and unreadable by speech.
-The join is gated on lexicality — the dictionary's words or the book's
-own — and every refusal class here is deliberate.
-"""
+"""Words split across page turns rejoin; everything doubtful stays printed."""
 from codicology import pipeline as vtb
 
 

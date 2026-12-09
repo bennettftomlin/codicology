@@ -1,11 +1,4 @@
-"""The adjudication ladder, rung by rung — and its refusals.
-
-The measured facts these tests encode: hyphenation and diacritics are policy,
-not disputes (77 of 83 apparent disagreements on Eagle); the book's own
-vocabulary adjudicates coinages an external dictionary has never heard of;
-a non-word loses TO A WORD and two non-words abstain; and the record ships
-the shipped reading regardless — adjudication reports, it never rewrites.
-"""
+"""The adjudication ladder, rung by rung, and its refusals."""
 from collections import Counter
 
 from codicology import adjudicate as adj
@@ -62,8 +55,6 @@ def test_a_hapax_coinage_gets_no_lexicon_protection(vtb):
 
 
 def test_alignment_ignores_furniture_asymmetry(vtb):
-    """Insertions and deletions are layout differences — one reader kept the
-    running head, the other stripped it — never character disputes."""
     ours = adj.tokens("The strike ended in July.")
     theirs = adj.tokens("EAGLE FORGOTTEN The strike ended in July.")
     assert adj.align_disputes(ours, theirs) == []
@@ -85,11 +76,6 @@ def test_wade_giles_survives_the_lexicon_path(vtb):
 
 
 def test_the_apparatus_is_lexical(vtb):
-    """Eagle measured it: 92 of 105 verdicts against the shipped reading
-    were the dictionary crowning 'f' over 'ff' (242ff.) and 'of' over 'op'
-    (op. cit.) — fluency standardizing away a scholarly book's own
-    apparatus. Apparatus tokens are words; those disputes now abstain and
-    fall through to rungs that look at ink."""
     v = adj.adjudicate_pair("ff", "f", Counter())
     assert v["rung"] == "abstain"
     v = adj.adjudicate_pair("op", "of", Counter())
@@ -97,7 +83,6 @@ def test_the_apparatus_is_lexical(vtb):
 
 
 def test_single_letters_are_not_words_except_a_i_o(vtb):
-    """The system list contains all 26 letters; running English does not."""
     assert not adj._is_word("x")
     assert adj._is_word("a") and adj._is_word("i") and adj._is_word("o")
     v = adj.adjudicate_pair("ax", "x", Counter())
@@ -122,8 +107,6 @@ def test_tsv_tokens_carry_normalized_boxes(vtb):
 
 
 def test_tsv_hyphen_join_unions_both_fragments(vtb):
-    """A crop that ends at "crys-" asks the reviewer to guess; the joined
-    token's box spans both fragments so both lines land in the crop."""
     tsv = _tsv([(1, 1, 1, 1, 500, 50, 90, 20, "crys-"),
                 (1, 1, 2, 1, 100, 90, 110, 20, "tallized"),
                 (1, 1, 2, 2, 250, 90, 70, 20, "plan")])
@@ -134,9 +117,6 @@ def test_tsv_hyphen_join_unions_both_fragments(vtb):
 
 
 def test_line_edge_tokens_pull_context_across_the_wrap(vtb):
-    """request-whether at a line end reads as a cliff without the next
-    line's head; a line-initial word without the previous line's tail is
-    a phrase missing its start. cbox carries the neighbor along."""
     tsv = _tsv([(1, 1, 1, 1, 100, 50, 80, 20, "she"),
                 (1, 1, 1, 2, 200, 50, 120, 20, "request"),
                 (1, 1, 2, 1, 100, 90, 90, 20, "whether"),
@@ -152,7 +132,6 @@ def test_line_edge_tokens_pull_context_across_the_wrap(vtb):
 
 
 def test_tsv_tokens_match_the_plain_tokenizer(vtb):
-    """Same words in, same token stream out — alignment depends on it."""
     tsv = _tsv([(1, 1, 1, 1, 0, 0, 9, 9, "don’t"),
                 (1, 1, 1, 2, 20, 0, 9, 9, "stop—ever"),
                 (1, 1, 1, 3, 40, 0, 9, 9, "242ff.")])
@@ -162,8 +141,6 @@ def test_tsv_tokens_match_the_plain_tokenizer(vtb):
 
 
 def test_edge_context_refuses_distant_neighbors(vtb):
-    """The entry after a paragraph's last line can be a footnote at the
-    page foot; a crop spanning the page helps nobody."""
     tsv = _tsv([(1, 1, 1, 1, 100, 50, 80, 20, "paragraph"),
                 (1, 1, 1, 2, 200, 50, 90, 20, "ends"),
                 (2, 1, 1, 1, 100, 900, 70, 20, "footnote")])
@@ -173,9 +150,6 @@ def test_edge_context_refuses_distant_neighbors(vtb):
 
 
 def test_a_numeral_cannot_be_outvoted(vtb):
-    """Eagle's contents page: the lexicon crowned 'a' over XXXII, because
-    common words outnumber every numeral. Numerals are apparatus; only
-    ink evidence or a human settles a dispute touching one."""
     lex = Counter({"a": 500})
     v = adj.adjudicate_pair("XXXII", "a", lex)
     assert v["rung"] == "abstain" and v.get("note") == "roman numeral"
@@ -199,9 +173,6 @@ def _wpage(*toks):
 
 
 def test_witness_stitches_where_the_book_joined(vtb):
-    """The builder shipped 'consulate' whole across a page turn; the
-    witness, whose world ends at the page edge, read 'con-'. Stitched,
-    the pages fold silent instead of crowning the fragment."""
     pages = {0: _wpage("the", "con-"), 1: _wpage("sulate", "closed")}
     n = adj._stitch_page_turns(pages, {0: "consulate", 1: "closed"})
     assert n == 1
@@ -211,9 +182,6 @@ def test_witness_stitches_where_the_book_joined(vtb):
 
 
 def test_witness_keeps_fragments_where_the_book_refused(vtb):
-    """self- | control failed the builder's gate and shipped as printed;
-    the stitch condition fails symmetrically and both pages stay as
-    read."""
     pages = {0: _wpage("of", "self-"), 1: _wpage("control", "it")}
     n = adj._stitch_page_turns(pages, {0: "self", 1: "it"})
     assert n == 0
@@ -222,8 +190,6 @@ def test_witness_keeps_fragments_where_the_book_refused(vtb):
 
 
 def test_stitch_reaches_across_a_dropped_blank(vtb):
-    """The builder joins across dropped blanks; the witness's empty page
-    is skipped and the fold-mirror condition stays the gate."""
     pages = {0: _wpage("con-"), 1: _wpage(), 2: _wpage("sulate", "was")}
     assert adj._stitch_page_turns(pages, {0: "consulate"}) == 1
     assert pages[0][0] == ["consulate"]
@@ -231,16 +197,12 @@ def test_stitch_reaches_across_a_dropped_blank(vtb):
 
 
 def test_stitch_refuses_when_the_mirror_fails(vtb):
-    """A gap plus a non-matching join: the fragment stays a fragment."""
     pages = {0: _wpage("con-"), 5: _wpage("gress")}
     assert adj._stitch_page_turns(pages, {0: "consulate"}) == 0
     assert pages[0][0] == ["con-"]
 
 
 def test_stitch_reads_past_the_running_head(vtb):
-    """The witness reads furniture too: the next page opens RUSSIAN PURGE
-    before the continuation. The completing token is sought among the
-    first few; nothing coincidental can complete the shipped word."""
     pages = {0: _wpage("the", "con-"),
              1: _wpage("RUSSIAN", "PURGE", "sulate", "was")}
     n = adj._stitch_page_turns(pages, {0: "consulate"})
@@ -251,12 +213,6 @@ def test_stitch_reads_past_the_running_head(vtb):
 
 
 def test_a_seam_is_not_a_list_of_disputes(vtb):
-    """When tesseract's segmentation walks a page's blocks in a different
-    order than surya's, the streams re-sync at seams, and the alignment
-    pairs words that were never looking at the same ink. Citadel of Sin
-    produced runs of three to six such pairs — "nothing" against "a", "to"
-    against "geere" — where a book both engines take in the same order
-    never exceeds two."""
     ours = adj.tokens("alpha beta wanted nothing to gamma delta")
     theirs = adj.tokens("alpha beta wa a geere gamma delta")
     stats = Counter()
@@ -265,8 +221,6 @@ def test_a_seam_is_not_a_list_of_disputes(vtb):
 
 
 def test_damage_survives_the_seam_rule(vtb):
-    """A torn line garbles several words in a row and those ARE disputes:
-    inside a suspect run, readings that could still be the same ink stay."""
     ours = adj.tokens("alpha the quick brown fox omega")
     theirs = adj.tokens("alpha thc qmck browu fux omega")
     stats = Counter()
@@ -276,9 +230,6 @@ def test_damage_survives_the_seam_rule(vtb):
 
 
 def test_short_blocks_are_never_second_guessed(vtb):
-    """One or two words disagreeing amid agreement is the ordinary shape of
-    a misread, and eagle's 'A' against 'Rasy' — a drop cap — must survive
-    even sharing no letters."""
     ours = adj.tokens("chapter A the strike")
     theirs = adj.tokens("chapter Rasy the strike")
     stats = Counter()
@@ -288,9 +239,6 @@ def test_short_blocks_are_never_second_guessed(vtb):
 
 
 def test_a_displaced_word_is_not_a_dispute(vtb):
-    """The seam's other half, in a block too short for the run rule: the
-    witness offers a word surya read elsewhere on this very page, looking
-    nothing like what surya read here. It was displaced, not misread."""
     ours = adj.tokens("although the well-cultured man spoke although again")
     theirs = adj.tokens("although the although man spoke although again")
     stats = Counter()
@@ -299,8 +247,6 @@ def test_a_displaced_word_is_not_a_dispute(vtb):
 
 
 def test_a_truncation_survives_a_page_that_repeats_the_word(vtb):
-    """'be' against 'been' rhymes, so it is judged on the ink and kept even
-    though the page says 'been' elsewhere."""
     ours = adj.tokens("it had been said he would be there")
     theirs = adj.tokens("it had been said he would been there")
     stats = Counter()
@@ -310,35 +256,21 @@ def test_a_truncation_survives_a_page_that_repeats_the_word(vtb):
 
 
 def test_a_folded_count_cannot_settle_a_case_shape_disagreement(vtb):
-    """As If Already Free p120 printed "artificial intelligence (AI)". The
-    book's twelve 'et al.' citations attested 'al' twelve times and 'ai'
-    never, so the lexicon crowned the witness's 'Al' — a lowercase
-    abbreviation vouching for a title-case word it never appears as.
-    Capital-I and lowercase-l are the same ink in a serif face; the ink
-    and the reader settle this, not a case-blind tally."""
     v = adj.adjudicate_pair("AI", "Al", Counter({"al": 12}))
     assert v["winner"] is None and v["rung"] == "abstain"
 
 
 def test_the_apparatus_still_wins_on_its_own_attestation(vtb):
-    """The guard must not cost the 214 verdicts the apparatus fix earned:
-    242ff. and its kin are lowercase on both sides, so the lexicon rung
-    keeps ruling exactly as measured."""
     v = adj.adjudicate_pair("ff", "f", Counter({"ff": 5}))
     assert v == {"rung": "lexicon", "winner": "ff", "count": 5}
 
 
 def test_two_acronyms_are_still_settled_by_the_book(vtb):
-    """The guard fires on DISAGREEMENT about case shape, not on capitals:
-    when both readers see an acronym the fold is comparing like with like
-    and the book's own counts remain evidence."""
     v = adj.adjudicate_pair("USA", "USB", Counter({"usa": 9}))
     assert v["winner"] == "USA" and v["rung"] == "lexicon"
 
 
 def test_surya_only_runs_finds_the_unmatched_sentence(vtb):
-    """Words tesseract has no trace of, contiguous, in reading order —
-    the aligner's discarded insertions, recovered as testimony."""
     from codicology.adjudicate import surya_only_runs
     s = ("The morning was cold . Invented words nobody witnessed here "
          "at all . The evening was warm .").split()
@@ -354,8 +286,6 @@ def test_surya_only_runs_finds_the_unmatched_sentence(vtb):
 
 
 def test_surya_only_ignores_disputed_words(vtb):
-    """A word tesseract read DIFFERENTLY is a dispute, not an invention —
-    the ladder already judges it."""
     from codicology.adjudicate import surya_only_runs
     s = "alpha beta gamma delta epsilon".split()
     t = "alpha bete gamma delta epsilon".split()
@@ -372,9 +302,6 @@ def test_short_scatter_is_not_a_run(vtb):
 
 
 def test_page_similarity_is_directional(vtb):
-    """A short page must NOT score perfect against a superset page — that
-    is how a title page once "matched" the contents page quoting it and a
-    walker catapulted past a whole book."""
     from codicology.adjudicate import _page_similarity
     short = {"conquest", "northwest"}
     contents = {"conquest", "northwest", "chapter", "settlement",

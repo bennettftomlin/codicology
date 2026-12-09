@@ -1,5 +1,4 @@
-"""A table has one head (Tasks, Skills, and Institutions, Table 7.2: Amazon
-refused a table with two, and the book lost its reflowable layout)."""
+"""A table has one head: Amazon refuses a table with two."""
 from codicology.assemble import one_table_head
 
 

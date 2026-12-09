@@ -1,15 +1,4 @@
-"""Property tests: rules that must hold for any page, checked on generated
-ones (Hypothesis).
-
-They run with the rest of the suite at the "quick" setting. For a long
-search set CODICOLOGY_PROPERTY=deep, e.g.
-
-    CODICOLOGY_PROPERTY=deep python -m pytest tests/property -q -p no:cacheprovider
-
-A failure Hypothesis finds is shrunk to a small case and printed; turn it into
-an ordinary named test beside the fix, so it stays checked whatever the
-generators later become.
-"""
+"""Property tests (Hypothesis); set CODICOLOGY_PROPERTY=deep for a long search."""
 import os
 
 from hypothesis import HealthCheck, settings

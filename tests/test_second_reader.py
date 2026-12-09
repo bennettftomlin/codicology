@@ -111,12 +111,9 @@ def test_a_page_is_sent_at_the_size_the_model_reads(monkeypatch):
 
 
 def test_a_reading_that_ran_to_the_limit_is_not_a_reading(monkeypatch):
-    """The handwritten letter it was tried on produced 4,096 tokens."""
     reader, _ = _reader(monkeypatch, finish="length")
     assert reader.read(Image.new("RGB", (600, 800), "white")) is None
 
-
-# ── a reader that could not be asked ─────────────────────────────────────────
 
 def _silent_reader(monkeypatch, fails):
     """A reader whose server answers nothing for the first `fails` pages."""
@@ -136,8 +133,6 @@ def _silent_reader(monkeypatch, fails):
 
 
 def test_no_answer_is_not_a_reading_and_not_the_lack_of_one(monkeypatch):
-    """It used to come back as None, which is what a page it declined to
-    read comes back as, and was filed as that for good."""
     reader, _ = _silent_reader(monkeypatch, fails=1)
     page = Image.new("RGB", (600, 800), "white")
     with pytest.raises(second.ReaderUnavailable):

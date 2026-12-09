@@ -1,18 +1,4 @@
-"""Words the publisher prints and the reading passed over.
-
-A recogniser that writes a page out word by word errs as a copyist does: a
-doubled word is written once, the second of two like words is taken for the
-first, the eye drops a line. On a born-digital page the PDF's own text has
-what was dropped, and it is put back where four things hold: the words
-round the gap agree, each word is a word or a figure, the page does not
-have it already, and in the PDF it stands in the line. Most of what the
-layer has and the page lacks is none of that: a table read across its
-columns, a running head, a page reference from the next column.
-
-Each case here is one found on a shelf of 134 books and looked at on the
-page; the pages are set again in type so the PDF can be asked where its
-words stand.
-"""
+"""Words the reading passed over, put back from the PDF's own text where the page agrees, and the cases left as read."""
 import json
 
 import pytest
@@ -44,10 +30,7 @@ def _set(*texts, x=72, y=100):
     return [(x, y + 13 * k, t) for k, t in enumerate(texts)]
 
 
-# ── put back ─────────────────────────────────────────────────────────────────
-
 def test_the_figure_of_a_dose(vtb, tmp_path):
-    """Where There Is No Doctor, p. 413: "1 ½ tablets" was read "½ tablets"."""
     bodies, paths = _typeset(tmp_path, _set(
         "Give medicine each day, starting the day entering a malaria area.",
         "adults: 2 tablets (200 mg.)",
@@ -90,7 +73,6 @@ def test_a_word_passed_over_in_a_line(vtb, tmp_path, printed, read):
 
 
 def test_a_line_the_eye_dropped(vtb, tmp_path):
-    """Kill Boxes, p. 96: eleven words gone between "prevents" and "pretends"."""
     bodies, paths = _typeset(tmp_path, _set(
         "the pain, like the interrogation, is a vehicle of self-betrayal.",
         "Torture systematically prevents the prisoner from being",
@@ -129,10 +111,6 @@ def test_a_word_exchanged_and_a_word_put_back_in_one_paragraph(vtb, tmp_path):
 
 
 def test_agreement_is_of_words_and_not_of_how_they_are_set(vtb, tmp_path, monkeypatch):
-    """Tweets and the Streets, p. 95. The recogniser's straight quotation
-    mark beside the gap is the publisher's curly one read plainly: the
-    words on that side agree, though only one of them is letter for letter
-    the same."""
     layer = ("They called it the ‘jump to the streets’ (salto a la calle) and overcame "
              "their isolation.")
     p = str(tmp_path / "page_0000.png")
@@ -151,11 +129,7 @@ def test_agreement_is_of_words_and_not_of_how_they_are_set(vtb, tmp_path, monkey
     assert [w for _, _, w, _ in vtb.reconcile_native_text.put_back] == ["a"]
 
 
-# ── left as read ─────────────────────────────────────────────────────────────
-
 def test_a_page_reference_in_the_next_column_is_not_part_of_the_sentence(vtb, tmp_path):
-    """Where There Is No Doctor, p. 94: the layer has "soak 102 joint in cold
-    water". The page does lack the 102; it is not where the layer has it."""
     lines = _set("8. stiff, sore muscles and joints: hot compresses",
                  "9. strains and sprains the first day: soak",
                  "joint in cold water; then use hot soaks")
@@ -171,8 +145,6 @@ def test_a_page_reference_in_the_next_column_is_not_part_of_the_sentence(vtb, tm
 
 
 def test_a_running_head_lined_up_with_a_caption(vtb, tmp_path):
-    """Burning Up, p. 111: the head "crises and oil price shocks" met the
-    caption "two oil shocks" at two words, one on each side of "price"."""
     body = ("<p>Energy use fell twice in the decade and rose again after each fall.</p>"
             "<p>Consumption through two oil shocks</p>")
     bodies, paths = _typeset(tmp_path, _set(
@@ -183,7 +155,6 @@ def test_a_running_head_lined_up_with_a_caption(vtb, tmp_path):
 
 
 def test_what_the_page_has_already_is_only_somewhere_else(vtb, tmp_path):
-    """A chapter's number set beside its title and read after it."""
     body = "<p>The contents list Chapter Offensive operations and the preparations for battle 4</p>"
     bodies, paths = _typeset(tmp_path, _set(
         "The contents list Chapter 4 Offensive operations and the preparations for battle"), body)
@@ -227,8 +198,6 @@ def test_with_no_pdf_to_ask_nothing_is_put_back(vtb, tmp_path):
 
 
 def test_one_more_on_the_layer_is_one_put_back(vtb, tmp_path):
-    """Two gaps that the same word would fill, and the layer has it only
-    once more than the page: the second is not a word the page lacks."""
     bodies, paths = _typeset(tmp_path, _set(
         "The clerk said that that the ledger was closed for the year.",
         "The master said that the books were all in order again."),
@@ -238,8 +207,6 @@ def test_one_more_on_the_layer_is_one_put_back(vtb, tmp_path):
     assert len(vtb.reconcile_native_text.put_back) == 1
     assert bodies[0].count("that that") == 1 and "master said that the" in bodies[0]
 
-
-# ── where a word stands ──────────────────────────────────────────────────────
 
 def test_what_follows_what_in_a_line_of_type(vtb):
     word = lambda left, right, base: ("w", left, base - 2, right, base + 7)

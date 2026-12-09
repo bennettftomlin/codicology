@@ -1,18 +1,8 @@
-"""What a printer set at the edge of a page and the layout took for text.
-
-Bound into chapters, a page's edge is the middle of a chapter, and what was
-left there stands between two halves of a sentence: a running head under a
-manual's paragraph designation, a signature mark at the foot of a
-gathering's first page, a page number run into the last line. Each rule is
-as narrow as the census of 152 books said it had to be: a loose rule for
-running heads was wrong nine times in ten.
-"""
+"""What a printer set at the edge of a page and the layout took for text."""
 import pytest
 
 from codicology import pipeline as vtb
 
-
-# ── a designation is not a running head ──────────────────────────────────────
 
 @pytest.mark.parametrize("line, worded", [
     ("SWM 6-77", False),                    # the Small Wars Manual's paragraph
@@ -32,8 +22,6 @@ def test_which_furniture_is_a_running_head(line, worded):
 
 
 def _manual(head_furniture):
-    """Six pages of a manual: a designation at the top of each, and under
-    it a running head the layout took for a heading."""
     bodies, furniture = [], []
     for k in range(6):
         opening = k == 0
@@ -47,7 +35,6 @@ def _manual(head_furniture):
 def test_a_running_head_under_a_designation_is_taken_out():
     bodies, furniture = _manual("SWM 6-77")
     removed = vtb.strip_missed_running_heads(bodies, furniture)
-    # the section's own heading, on its first page, stays
     assert [i for i, _ in removed] == [1, 2, 3, 4, 5]
     assert "COMPOSITION OF THE FORCE" in bodies[0]
     assert all("COMPOSITION" not in b and "ordinary prose" in b for b in bodies[1:])
@@ -57,8 +44,6 @@ def test_a_page_that_has_its_running_head_keeps_the_line_under_it():
     bodies, furniture = _manual("SMALL WARS MANUAL")
     assert vtb.strip_missed_running_heads(bodies, furniture) == []
 
-
-# ── signature marks ──────────────────────────────────────────────────────────
 
 def _book(feet, every=4):
     """Pages of prose; `feet` are set as the last paragraph of every
@@ -101,8 +86,6 @@ def test_a_page_that_is_only_a_letter_is_left_alone():
     bodies = ["<p>B</p>", "<p>D</p>", "<p>F</p>", "<p>H</p>"]
     assert vtb.strip_signature_marks(bodies) == []
 
-
-# ── a page's number run into its last line ───────────────────────────────────
 
 @pytest.mark.parametrize("last, number, left", [
     ("greet Marang and his valuable bag-89", 89, "greet Marang and his valuable bag-"),

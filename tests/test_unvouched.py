@@ -1,12 +1,4 @@
-"""Words neither the recogniser nor a witness will stand behind.
-
-The Knights of Industry reproduces seven handwritten letters in facsimile.
-Each came back as fluent text that is not on the page, in English for a
-German hand, with no picture of the letter. The recogniser scored those
-pages 0.75 to 0.84 where a page of print scores 0.99, and neither the PDF's
-text layer nor the classical reader found a tenth of the words. A page like
-that is shown as a picture of itself.
-"""
+"""Words neither the recogniser nor a witness will stand behind: such a page is shown as a picture of itself."""
 import zipfile
 
 import pytest
@@ -63,21 +55,15 @@ def test_low_confidence_and_no_witness_is_unvouched(tmp_path, witness):
 
 
 def test_a_confident_reading_is_not_questioned(tmp_path, witness):
-    """Print the classical reader cannot read at all is still print: the
-    question is asked only of a page the recogniser itself is unsure of."""
     assert vtb.unvouched_reading(_blocks(PRINTED, 0.99), _leaf(tmp_path)) is None
 
 
 def test_an_unsure_reading_the_classical_reader_shares_stands(tmp_path, witness):
-    """KGB, pages 172, 398 and 408: scored 0.86 to 0.92, and the witness
-    reads 97 words in a hundred of them."""
     witness["text"] = PRINTED.replace("Trinity", "Trinitv")
     assert vtb.unvouched_reading(_blocks(PRINTED, 0.87), _leaf(tmp_path)) is None
 
 
 def test_the_layer_can_vouch_where_the_classical_reader_cannot(tmp_path, witness):
-    """A map: the classical reader finds none of its spaced-out labels and
-    the layer holds them."""
     page = _leaf(tmp_path)
     with open(page + ".layer.txt", "w") as fh:
         fh.write(PRINTED)
@@ -85,8 +71,6 @@ def test_the_layer_can_vouch_where_the_classical_reader_cannot(tmp_path, witness
 
 
 def test_a_few_words_are_too_few_to_ask_about(tmp_path, witness):
-    """A half-title scores low and no witness reads display type. Thirty-five
-    such pages on the shelf are covers and part titles, read correctly."""
     assert vtb.unvouched_reading(
         _blocks("THE INVISIBLE GOVERNMENT DAVID WISE", 0.80), _leaf(tmp_path)) is None
 
@@ -104,8 +88,6 @@ def test_with_nobody_to_ask_the_page_is_passed_and_counted(tmp_path, monkeypatch
 
 
 def test_a_plate_with_a_printed_caption_is_still_unvouched(tmp_path, witness):
-    """Studies in the History of Accounting, plate V: the caption is print
-    and both witnesses read it, which made 0.55 of an invented page."""
     caption = ("BALANCE SHEET OF THE DATINI BRANCH IN BARCELONA 1399 see page "
                "one hundred and thirty four of this volume for the text")
     witness["text"] = caption
@@ -114,9 +96,6 @@ def test_a_plate_with_a_printed_caption_is_still_unvouched(tmp_path, witness):
 
 
 def test_what_a_witness_reads_word_for_word_is_kept(tmp_path, witness):
-    """The same plate, as the reader blocked it: the hand, and the caption
-    under it. The caption is print, both witnesses have it, and it was read
-    right. It is the one block of the page that is still printed."""
     caption = vtb.PageItem(
         html="<p>V. LAST PAGE OF BALANCE SHEET OF FRANCESCO DATINI AND CO. IN "
              "BARCELONA, 1399 (see p. 143)</p>", label="Caption",
@@ -130,9 +109,6 @@ def test_what_a_witness_reads_word_for_word_is_kept(tmp_path, witness):
 
 
 def test_a_block_the_witness_has_most_of_is_not_enough(tmp_path, witness):
-    """Lloyd's, page 43: a damaged page read four words in five right and
-    the fifth supplied ("the Hinsearch traders", "the Soligarie"). No
-    paragraph of it is one a witness reads through, and none is kept."""
     half = PRINTED.split()
     witness["text"] = " ".join(w for k, w in enumerate(half) if k % 5)
     conf, share, borne_out = vtb.unvouched_reading(
@@ -148,8 +124,6 @@ def test_a_word_or_two_the_witness_happens_to_have_is_not_a_block(tmp_path, witn
     assert vtb.unvouched_reading(items, _leaf(tmp_path))[2] == []
 
 
-# ── through a build ──────────────────────────────────────────────────────────
-
 class _Reads:
     batch_size = 4
     name = "fake"
@@ -163,9 +137,6 @@ class _Reads:
 def test_a_built_book_shows_the_letter_and_not_the_invention(tmp_path, witness,
                                                              capsys):
     pages = [_leaf(tmp_path, "page_0000.png"), _leaf(tmp_path, "page_0001.png")]
-    # the classical reader makes something of the letterhead and nothing of
-    # the hand: not silent, which an older guard already acts on, and not
-    # the words that were read either
     witness["text"] = ("Lehnert Spedition Auskunft Incasso Trinity Square "
                        "Tower Hill London den Oktober Herrn Wagner")
     out = tmp_path / "book.epub"
@@ -177,8 +148,6 @@ def test_a_built_book_shows_the_letter_and_not_the_invention(tmp_path, witness,
     assert "Trinity Square" in first and "<img" not in first, \
         "a confident page is printed as read, whatever the witness says"
     assert "I should" not in second and second.count("<img") == 1
-    # marked the way a page nothing was read from is marked, for a reader
-    # who cannot see the picture and for verify
     assert 'alt="Page 2, as printed"' in second
     said = capsys.readouterr().out
     assert "shown as a picture of the page rather than printed as invention" in said
@@ -215,9 +184,6 @@ def test_a_built_plate_keeps_its_printed_caption_under_the_picture(
 
 def test_words_nobody_vouches_for_on_blank_paper_are_not_a_picture_either(
         tmp_path, witness, capsys):
-    """Citadel of Sin, a blank verso: thirty-eight words read off the ghost
-    of the leaf behind it. A picture of the page would be a picture of
-    nothing."""
     printed = _leaf(tmp_path, "page_0000.png")
     blank = tmp_path / "page_0001.png"
     Image.new("RGB", (600, 800), (238, 236, 230)).save(blank)
@@ -233,17 +199,12 @@ def test_words_nobody_vouches_for_on_blank_paper_are_not_a_picture_either(
 
 
 
-# ── a page already caught inventing ─────────────────────────────────────────
-
 GRESHAM = ("The Chapters of the Country to Capital. In the United States of "
            "America, the country of the common market is now so common to the "
            "world that it is becoming a general market.")
 
 
 def test_a_page_caught_inventing_is_asked_about_however_sure_the_reading(tmp_path, witness):
-    """The Gresham ledger plate came back as a counting grid, refused, beside
-    a heading and a paragraph at 0.945: above the line, and under thirty
-    words. Once the table was caught, the rest is put to a witness."""
     page = _leaf(tmp_path)
     items = [vtb.PageItem(html="<h1>The Chapital</h1>", label="Text", conf=0.945),
              vtb.PageItem(html=f"<p>{GRESHAM}</p>", label="Text", conf=0.945)]
@@ -253,8 +214,6 @@ def test_a_page_caught_inventing_is_asked_about_however_sure_the_reading(tmp_pat
 
 
 def test_what_a_witness_reads_on_a_caught_page_stands(tmp_path, witness):
-    """TiHKAL's part title was a counting table beside the one word it
-    prints, "Epilogue", which the classical reader reads too."""
     page = _leaf(tmp_path)
     witness["text"] = "TIHKAL The Continuation Epilogue"
     items = [vtb.PageItem(html="<h1>Epilogue</h1>", label="Text", conf=0.99)]
@@ -262,7 +221,5 @@ def test_what_a_witness_reads_on_a_caught_page_stands(tmp_path, witness):
 
 
 def test_a_caught_page_with_nothing_left_is_unvouched(tmp_path, witness):
-    """Lloyd's smeared page 50 was nothing but its invented table: refused,
-    it shipped empty. It is shown instead."""
     page = _leaf(tmp_path)
     assert vtb.unvouched_reading([], page, questioned=True) == (0.0, 0.0, [])

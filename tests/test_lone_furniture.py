@@ -1,10 +1,4 @@
-"""A line the layout called furniture that the book never repeats.
-
-The reading trusts the layout's PageHeader and PageFooter labels and sets
-those blocks aside. What makes a line furniture is that it recurs; a
-plate's caption, an author's note at the foot of an article or a printer's
-imprint sits at a page's edge once, and was lost from the book.
-"""
+"""A line the layout called furniture that the book never repeats is kept."""
 from codicology.furniture import restore_lone_furniture
 from codicology.model import Block, Page
 
@@ -86,7 +80,6 @@ def test_a_book_with_pages_cached_before_furniture_was_kept_is_left_alone():
 
 
 def test_an_articles_title_run_once_as_its_second_pages_head_stays_out():
-    # Ideas for the Struggle: a two-page article shows its running head once
     head = ("<p>Reasons for Popular Scepticism Towards Politics &amp; "
             "Politicians 23</p>", "PageHeader", (0.1, 0.02, 0.9, 0.05))
     pages, bodies = _book([head], page=3)
@@ -97,7 +90,6 @@ def test_an_articles_title_run_once_as_its_second_pages_head_stays_out():
 
 
 def test_nothing_is_put_back_on_a_page_with_nothing_else_on_it():
-    # The History of Lloyd's p433: a citation "read" off a blank leaf
     line = ("<p>Journal of Professional Business Ethics (2018) 13:1-12 | "
             "doi:10.1007/s10547-017-0009-0</p>", "PageHeader",
             (0.1, 0.02, 0.9, 0.05))

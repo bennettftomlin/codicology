@@ -1,15 +1,4 @@
-"""Every layout label this package names is one Surya can return.
-
-A label is a string, and a string that matches nothing fails silently. Two
-did. A block Surya labels Diagram comes back unread, like a Picture, and
-FIGURE_LABELS did not hold it: the block left no figure, no text and no
-trace in the cache. And display equations were looked for under "Formula",
-headings under "Title"; Surya's words are Equation and SectionHeader, so
-neither test ever passed.
-
-The vocabulary is read from the installed package's own files, without
-importing it (importing surya loads torch).
-"""
+"""Every layout label this package names is one Surya can return, read from its files without importing it."""
 import ast
 import importlib.util
 import pathlib
@@ -62,8 +51,7 @@ def _is_label(node):
 
 
 def _labels_named(path):
-    """Every string a module compares a block's label with, and every
-    string in a set it calls *_LABELS."""
+    """Every string a module compares a block's label with, and every string in a *_LABELS set."""
     named = {}
     for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
         found = set()
@@ -83,9 +71,7 @@ def _labels_named(path):
 
 
 def test_the_scan_sees_the_labels_the_pipeline_acts_on():
-    """Guard the guard: if the source stops comparing labels this way, the
-    test below would pass by finding nothing. The package as a whole: the
-    label sets live with the backend, the comparisons across the build."""
+    """Guard the guard: if the source stops comparing labels this way, the test below would pass by finding nothing."""
     named = set().union(*(_labels_named(p) for p in SRC.glob("*.py")))
     assert {"Picture", "Figure", "Diagram", "Caption", "PageHeader",
             "PageFooter", "SectionHeader", "Footnote", "Form",
@@ -105,11 +91,8 @@ def test_every_label_named_is_one_surya_returns(module, relabel):
 
 
 def test_every_block_surya_leaves_unread_is_kept_as_a_picture(unread):
-    """An unread block has no HTML: unless its pixels are kept it is gone."""
     assert unread - {"BlankPage"} == set(vtb.FIGURE_LABELS)
 
-
-# ── a Diagram block through the backend ──────────────────────────────────────
 
 class _Block:
     def __init__(self, label, box, html="", skipped=False, order=0):

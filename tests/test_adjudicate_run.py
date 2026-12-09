@@ -49,8 +49,6 @@ def book(tmp_path, monkeypatch):
             str(tmp_path / "book-disputes.json"))
 
 
-# ── a witness that is not there ──────────────────────────────────────────────
-
 def test_no_tesseract_is_a_failure_and_writes_no_record(book, monkeypatch,
                                                         capsys):
     epub, pdf, report = book
@@ -113,8 +111,6 @@ def test_a_tesseract_that_exits_badly_has_not_read_the_page(monkeypatch):
     assert adj.read_tesseract("p.png") == "a page"
 
 
-# ── several pages at a time ──────────────────────────────────────────────────
-
 def test_pages_are_read_together_and_each_reading_stays_with_its_page(
         book, monkeypatch):
     epub, pdf, report = book
@@ -162,7 +158,6 @@ def test_the_page_images_are_removed(book, monkeypatch):
     adj.main(epub, pdf, report=report)
     assert made and not os.path.exists(made[0])
 
-    # and when the run dies halfway
     def dies(png):
         raise RuntimeError("the reader fell over")
     monkeypatch.setattr(adj, "read_tesseract_tsv", dies)
@@ -170,8 +165,6 @@ def test_the_page_images_are_removed(book, monkeypatch):
         adj.main(epub, pdf, report=report)
     assert len(made) == 2 and not os.path.exists(made[1])
 
-
-# ── what a second look disagreed about ───────────────────────────────────────
 
 def test_where_each_run_begins():
     page = "a b one two of three c one two of three d".split()
@@ -182,10 +175,6 @@ def test_where_each_run_begins():
 
 def test_a_word_the_second_look_disputes_reaches_the_ladder(tmp_path,
                                                             monkeypatch):
-    """The page read misses a line that we have. A read of the crop where
-    the line sits finds the place — most of its words — and differs in two
-    of them, each a real word. Those differences are disputes like any
-    other, addressed to the words on the page."""
     body = ("<p>the committee met on tuesday and resolved nothing</p>"
             "<p>whereupon the chairman adjourned proceedings indefinitely</p>")
     epub = _epub(tmp_path, {0: body})
@@ -193,10 +182,8 @@ def test_a_word_the_second_look_disputes_reaches_the_ladder(tmp_path,
     report = str(tmp_path / "book-disputes.json")
     monkeypatch.setattr(adj, "_vision_present", lambda: False)
     monkeypatch.setattr(adj, "_tesseract_present", lambda: True)
-    # the page read sees only the first line…
     monkeypatch.setattr(adj, "read_tesseract_tsv", lambda png: _tsv(
         "the committee met on tuesday and resolved nothing".split()))
-    # …the layer says where the second is, and a read of that crop has it
     monkeypatch.setattr(adj, "_run_box", lambda page, run: [0.1, 0.5, 0.9, 0.6])
     crop = "whereupon the chairman adjoined proceedings immediately".split()
     boxes = [[0.1 + 0.1 * k, 0.5, 0.2 + 0.1 * k, 0.6] for k in range(len(crop))]
@@ -214,8 +201,6 @@ def test_a_word_the_second_look_disputes_reaches_the_ladder(tmp_path,
     assert row["before"][-2:] == ["the", "chairman"]
     assert row["after"][:1] == ["proceedings"]
 
-
-# ── a dash-joined token against a plain one ──────────────────────────────────
 
 @pytest.mark.parametrize("ours, theirs", [
     ("a-or", "or"),                 # "11a—or": would have deleted note 11a's letter
@@ -245,8 +230,6 @@ def test_two_compounds_of_the_same_shape_still_go_through_the_ladder(
 
 def test_the_ink_rung_does_not_rule_on_a_compound_either(tmp_path,
                                                           monkeypatch):
-    """Vision settles an abstain by which reading it saw on the page, and
-    a word like "or" is always somewhere on the page."""
     epub = _epub(tmp_path, {0: "<p>see note a—or the appendix for details, "
                                "or ask the editor</p>"})
     pdf = _pdf(tmp_path, 1)

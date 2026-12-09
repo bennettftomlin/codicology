@@ -1,18 +1,4 @@
-"""A correction lands on the word it was made for.
-
-A dispute names one word of one page, and a page may print that word many
-times. Until 2026-11-10 the review sheet numbered a dispute among the
-page's DISPUTES sharing its token while the apply step counted every
-instance, so wherever an undisputed instance stood earlier on the page
-the correction landed on it instead: six installed books had the wrong
-word rewritten ("overheating should by avoided").
-
-What is pinned here: the adjudicator addresses a dispute by its place in
-the page's own token stream (the ordinal among all instances, and the
-neighbours either side); the appliers read a page through the very same
-tokeniser, keeping each word's place in the markup; and a decision that
-cannot be placed with certainty is stale — said aloud, never guessed at.
-"""
+"""A correction lands on the word it was made for, addressed by its place in the page's token stream."""
 import html
 import json
 import random
@@ -42,19 +28,16 @@ def _epub(tmp_path, pages):
 
 
 def _read(body):
-    """A page as the adjudicator reads it."""
     return adj.tokens(html.unescape(re.sub(r"<[^>]+>", " ", body)))
 
 
 def _fix(body, k, new, page=0):
-    """The decision a sheet exports for the k-th word of a page."""
     toks = _read(body)
     return {"page": page, "old": toks[k], "new": new, "source": "human",
             "rung": "human", **adj.site_address(toks, k)}
 
 
 def _bare(page, occ, old, new):
-    """A decision as sheets wrote them before words were addressed."""
     return {"page": page, "occurrence": occ, "old": old, "new": new,
             "source": "human", "rung": "human"}
 
@@ -74,8 +57,6 @@ def _both(vtb, tmp_path, body, rows):
     return bodies[0], st
 
 
-# ── one tokeniser on both sides ──────────────────────────────────────────
-
 _PIECES = ["be", "be", "The", "the", "café", "naïve", "Al-Khwarazmi",
            "don't", "don’t", "ﬁnal", "co-", "gs", "5", "μ", "x",
            " ", " ", " ", " ", "\n", "-\n", "- \n ", ".", ",", "'", "’", "“",
@@ -91,8 +72,6 @@ def _pages(n=600, seed=20261110):
 
 
 def test_the_span_tokeniser_reads_what_the_adjudicator_reads():
-    """page_tokens exists so the applier counts words exactly as the report
-    did. Any difference between the two readings is the old bug again."""
     for body in _pages():
         want = html.unescape(re.sub(r"<[^>]+>", " ", body))
         text, starts, ends, markup = adj.text_view(body)
@@ -146,8 +125,6 @@ def test_the_aligner_says_which_of_our_words_is_disputed():
                                                 ("be", "he", 10, 10)]
 
 
-# ── the whole loop ───────────────────────────────────────────────────────
-
 def _tsv(words):
     rows = ["level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\t"
             "left\ttop\twidth\theight\tconf\ttext"]
@@ -157,9 +134,7 @@ def _tsv(words):
 
 
 def _exported(sheet, typed):
-    """What the sheet's export button writes, read off the data attributes
-    its script reads: `typed` maps a row's shipped word to the reviewer's
-    own reading."""
+    """The sheet's export: `typed` maps a row's shipped word to the reviewer's own reading."""
     out = []
     for m in re.finditer(r'<div class="row"[^>]*>', sheet):
         row = {k: html.unescape(v) for k, v in
@@ -178,9 +153,6 @@ def _exported(sheet, typed):
 
 def test_the_whole_loop_corrects_the_disputed_word_not_the_first(
         vtb, tmp_path, monkeypatch):
-    """adjudicate → report → sheet → decisions → both consumers. The
-    witness disagrees about the THIRD "be" only; before the fix the
-    decision said "occurrence 0" and the first one was rewritten."""
     from PIL import Image
     body = "<p>to be or not to be, he said; let it be so</p>"
     epub = _epub(tmp_path, {0: body})
@@ -216,8 +188,6 @@ def test_the_sheet_script_exports_the_address():
 
 
 def test_an_old_report_numbers_by_dispute_and_exports_no_neighbours():
-    """A report written before disputes were addressed still renders — its
-    rows go out bare, and the appliers know what a bare row is worth."""
     old = [{"page": 0, "surya": "be", "tesseract": "he", "rung": "abstain",
             "winner": None, "shipped": "be"}]
     assert review.assign_occurrences(old) == [0]
@@ -227,12 +197,7 @@ def test_an_old_report_numbers_by_dispute_and_exports_no_neighbours():
     assert _exported(sheet, {"be": "he"}) == [_bare(0, 0, "be", "he")]
 
 
-# ── placing an addressed decision ────────────────────────────────────────
-
 def test_neighbouring_corrections_do_not_disturb_each_other(vtb, tmp_path):
-    """Each row's neighbours were recorded on the shipped text — which the
-    row beside it is about to change. All are placed before any is
-    written."""
     body = "<p>it was the bcst of timcs, it was the worst of times</p>"
     rows = [_fix(body, 3, "best"), _fix(body, 5, "times"),
             _fix(body, 6, "It")]
@@ -257,8 +222,6 @@ def test_changed_neighbours_make_a_decision_stale(vtb, tmp_path):
 
 
 def test_a_correction_survives_a_deletion_earlier_on_its_page(vtb, tmp_path):
-    """The deletion takes a "be" with it, so the ordinal now names the
-    wrong word. The neighbours still name the right one."""
     body = ("<p>STRAY HEAD to be</p><p>to be or not to be, he said; "
             "let it be so</p>")
     rows = [_fix(body, 14, "he"),
@@ -310,8 +273,6 @@ def test_two_decisions_for_one_word_apply_once(vtb, tmp_path):
 
 
 def test_applying_twice_changes_nothing_more(vtb, tmp_path):
-    """`codicology apply` works in place, and a reviewer who goes back to
-    the sheet exports the earlier decisions again with the new ones."""
     body = ("<p>to be or not to be, he said; let it be so. Take 5 gs of "
             "it; ibid., p. 4; ibid., p. 4; ibid., p. 4; ibid., p. 4.</p>")
     toks = _read(body)
@@ -330,12 +291,8 @@ def test_applying_twice_changes_nothing_more(vtb, tmp_path):
     assert zipfile.ZipFile(epub).read("EPUB/page_0000.xhtml").decode() == once
 
 
-# ── a decision from before words were addressed ──────────────────────────
-
 def test_a_bare_decision_lands_only_where_it_cannot_be_wrong(
         vtb, tmp_path, capsys):
-    """Its ordinal counted disputes; the page counts instances. They are
-    sure to agree only when the file names every instance on the page."""
     body = "<p>to be or not to be, he said; let it be so. A wurd.</p>"
     # the dispute was the third "be", and the old sheet called it 0
     got, st = _both(vtb, tmp_path, body, [_bare(0, 0, "be", "he"),
@@ -362,13 +319,6 @@ def test_a_bare_decision_does_not_double_what_the_page_already_reads(
 
 
 def test_a_piece_of_a_longer_word_is_never_rewritten(vtb, tmp_path):
-    """The old pattern stopped at a letter outside Latin-1, so the page's
-    "diabolē" was read as "diabol" — and a correction to that token would
-    land inside the word, leaving "diaboléē". A decision made under that
-    pattern is still read with it, and the page is left as read, whichever
-    way the decision was written, and whether the accent is its own
-    character or not. (What a sheet made today does with the same word is
-    in test_tokens.py.)"""
     for tail, read in (("ē", "diabol"), ("e\u0304", "diabole")):
         body = f"<p>the Greek diabol{tail}, which is slander</p>"
         with adj.tokens_as(None):
@@ -381,8 +331,6 @@ def test_a_piece_of_a_longer_word_is_never_rewritten(vtb, tmp_path):
 
 def test_a_note_number_against_a_word_does_not_make_it_a_piece(
         vtb, tmp_path):
-    """A digit is not the rest of a word: "Lloyds3" is a word and its
-    note's number, and the word is still the reviewer's to correct."""
     body = "<p>the rooms of Lloyds3 in Tower Street</p>"
     assert _read(body)[3] == "Lloyds"
     got, st = _both(vtb, tmp_path, body, [_fix(body, 3, "Lloyd's")])
@@ -390,14 +338,8 @@ def test_a_note_number_against_a_word_does_not_make_it_a_piece(
     assert st == {"applied": 1, "stale": 0}
 
 
-# ── a correction typed for more than the tokeniser's word ────────────────
-
 def test_what_the_page_prints_against_a_word_is_not_written_twice(
         vtb, tmp_path):
-    """The reviewer types the printed word. The tokeniser's word can be
-    less — it drops digits and signs — and what the correction shares
-    with the characters standing hard against the token is already on
-    the page."""
     for body, k, new, want in (
             ("<p>MORTAR POSITION (8IMM AND 4.2-IN MORTARS)</p>", 2, "81MM",
              "<p>MORTAR POSITION (81MM AND 4.2-IN MORTARS)</p>"),
@@ -415,11 +357,6 @@ def test_what_the_page_prints_against_a_word_is_not_written_twice(
 
 def test_a_correction_that_repeats_its_surroundings_is_not_written(
         vtb, tmp_path, capsys):
-    """Three installed books had a whole expression printed inside
-    itself: the reviewer typed out a formula, a rotation, a latitude for
-    the one piece of it the sheet showed, and the piece was replaced with
-    the lot. Nothing sure can be made of such a row; the page is left as
-    read and the row is reported."""
     for body, k, new, why in (
             ("<p>Anal: C<sub>15</sub>H<sub>23</sub>ClN<sub>2</sub>O. "
              "C,H,N.</p>", 3, "C15H23CIN2O", "repeats the words beside it"),
@@ -453,8 +390,6 @@ def test_a_hand_written_phrase_is_still_found(vtb, tmp_path):
     assert st == {"applied": 2, "stale": 0}
 
 
-# ── every decision is accounted for ──────────────────────────────────────
-
 def test_apply_counts_the_decisions_it_could_not_even_place(tmp_path, capsys):
     epub = _epub(tmp_path, {0: "<p>a wurd here</p>"})
     dec = _decisions(tmp_path, [_bare("seven", 0, "wurd", "word"),
@@ -468,8 +403,6 @@ def test_apply_counts_the_decisions_it_could_not_even_place(tmp_path, capsys):
 
 
 def test_apply_never_edits_the_title(tmp_path):
-    """The <title> reads "to be or not to be" and is not the reviewer's
-    text: the page's one "be" is the body's."""
     epub = _epub(tmp_path, {0: "<p>let it be so</p>"})
     r = review.apply_decisions(
         epub, _decisions(tmp_path, [_fix("<p>let it be so</p>", 2, "he")]))
@@ -480,8 +413,6 @@ def test_apply_never_edits_the_title(tmp_path):
 
 def test_a_change_of_type_is_not_a_space_between_what_is_printed(
         vtb, tmp_path):
-    # "[α]<sub>D</sub>" is one printed expression: the readers see "[α] D",
-    # and a correction typed out whole for the D would print "[α]" twice
     body = "<p>an [α]<sub>D</sub> + 41.8° (c 0.44, EtOH)</p>"
     row = {"page": 0, "occurrence": 0, "old": "D", "new": "[α]D"}
     got, st = _both(vtb, tmp_path, body, [row])
@@ -489,7 +420,6 @@ def test_a_change_of_type_is_not_a_space_between_what_is_printed(
     with adj.tokens_as(None):
         _, (why,) = review.apply_page_decisions(body, [row])
     assert why == "the page already reads '[α]D' there"
-    # and through it the shared part is still trimmed, not refused
     body = "<p>a <b>£</b>5O note</p>"
     got, st = _both(vtb, tmp_path, body,
                     [{"page": 0, "occurrence": 0, "old": "O", "new": "£50"}])

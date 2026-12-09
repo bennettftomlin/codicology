@@ -1,6 +1,4 @@
-"""What the layout labelled a heading or a printed contents, read from each
-page's blocks (contents.labelled_heads, contents.labelled_contents_pages):
-what the contents falls back on where no printed contents parses."""
+"""What the layout labelled a heading or a printed contents, which the contents falls back on where none parses."""
 from codicology.contents import labelled_contents_pages, labelled_heads
 from codicology.model import Block, Page
 

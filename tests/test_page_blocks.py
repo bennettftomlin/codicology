@@ -1,7 +1,4 @@
-"""A page as the assembly half receives it: its blocks, before they are
-joined (model.Page). Phase 2 of the plan: the reading half hands over
-pages of blocks, and the strings every later pass reads are rendered from
-them, so nothing downstream changes."""
+"""A page as the assembly half receives it: its blocks, before they are joined (model.Page)."""
 from ebooklib import epub
 from PIL import Image, ImageDraw
 
@@ -76,7 +73,6 @@ def test_the_pages_are_the_blocks_and_the_bodies_their_rendering(tmp_path, monke
     assert [b.kind for b in two.blocks] == ["figure", "text"]
     fig = two.blocks[0]
     assert "Figure 1. The counting house." in fig.caption and fig.label == "Picture"
-    # the figure's file name is settled in the block as in the body
     assert 'src="images/fig_0000.' in fig.html and ".encoding" not in fig.html
     assert rp.page_figures[1] and rp.page_figures[1][0] in fig.html
 
@@ -91,8 +87,6 @@ def test_a_kind_is_the_label_in_the_assembly_half_s_words():
     b = Block.of(PageItem(html="<p>a</p>", label="ListItem", box=(0, 0, 1, 1), conf=0.5))
     assert (b.kind, b.label, b.box, b.conf) == ("list-item", "ListItem", (0, 0, 1, 1), 0.5)
 
-
-# ── a page carried through a pass that rewrote its string ────────────────────
 
 from codicology.model import sync_page, sync_pages  # noqa: E402
 
@@ -139,9 +133,6 @@ def test_every_page_is_its_body_after_carrying():
 
 
 def test_a_page_whose_every_quote_a_pass_set_keeps_its_blocks():
-    """Typography changes nearly every block of a page; the carry is by
-    token, so it costs a long book seconds, not a minute, and every block
-    keeps its own paragraph."""
     from codicology.model import Block, Page, sync_page
     paras = [f'<p>He said "word {k}" and "more {k}".</p>' for k in range(40)]
     page = Page(0, "p", blocks=[Block("text", p, label="Text") for p in paras])
@@ -152,9 +143,6 @@ def test_a_page_whose_every_quote_a_pass_set_keeps_its_blocks():
 
 
 def test_a_running_head_cut_from_the_page_takes_its_block_and_label():
-    """The Rebel Passion: "10 THE REBEL PASSION" labelled a SectionHeader at
-    the top of a page, over a sentence running on from the page before.
-    The head's block goes; the paragraph keeps its own Text label."""
     from codicology.furniture import strip_missed_running_heads
     from codicology.model import Block, Page
 
@@ -182,8 +170,6 @@ def test_cutting_a_span_from_a_page_edits_the_block_it_reaches_into():
 
 
 def test_a_block_cut_whole_from_the_top_keeps_the_next_its_label():
-    """Carried through a string pass, not cut: compared from inside the
-    shared "<p>", the first paragraph went to the heading's block."""
     from codicology.model import Block, Page, sync_page
     p = Page(0, "p", [Block("heading", "<p>10 THE REBEL PASSION</p>", "SectionHeader"),
                       Block("text", "<p>the sentence goes on.</p>", "Text")])

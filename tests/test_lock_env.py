@@ -1,10 +1,4 @@
-"""constraints.txt is the closure of what codicology asks for, as installed.
-
-Surya leaves `transformers` with a floor and no ceiling, so "pip install
-codicology[surya]" a month from now is not the environment the shelf was
-built in. The file records that environment; these tests hold the tool
-that writes it to what a constraints file must be.
-"""
+"""constraints.txt is the closure of what codicology asks for, as installed."""
 import os
 import re
 import sys

@@ -1,18 +1,4 @@
-"""The hole check must not call a re-scanned leaf a loss — and must not use
-that as an excuse for anything else.
-
-TiHKAL's scanner shot the xxii/xxiii spread twice. Dropping the second pair
-was right, but by page index those pages are simply gone, and the check read
-them as two holes and halted a batch of eighteen books over content that was
-never lost. A gate that cries wolf on correct behavior gets ignored, which
-costs more than the false alarm.
-
-The exemption is deliberately narrow and deliberately loud: it needs three
-quarters of the page to be present elsewhere, and it prints which pages took
-it. The tests that matter most here are the ones in the other direction —
-that a genuinely lost page is still a hole, however much its subject matter
-resembles the rest of the book.
-"""
+"""The hole check must not call a re-scanned leaf a loss."""
 from codicology import verify
 
 
@@ -30,7 +16,6 @@ def test_a_page_kept_elsewhere_is_recognised(vtb):
 
 
 def test_a_rescan_with_a_few_misread_words_still_counts(vtb):
-    """One scan reads "intrinsic", the other "intiinsic" — the same leaf."""
     a = words("there is no intrinsic good or evil in the objective world of "
               "academic scientific inquiry and of course that there is no "
               "meaning to the idea of a need for maintaining some sort of "
@@ -44,8 +29,6 @@ def test_a_rescan_with_a_few_misread_words_still_counts(vtb):
 
 
 def test_a_genuinely_lost_page_is_still_a_hole(vtb):
-    """Different content, same book, same vocabulary. This is the case the
-    whole check exists for and no exemption may swallow it."""
     kept = [verify.shingles(words(
         "the horrors of the Inquisition with its lethal intolerance of "
         "dissent called heresy are well documented during those dark years"))]
@@ -57,9 +40,6 @@ def test_a_genuinely_lost_page_is_still_a_hole(vtb):
 
 
 def test_shared_phrasing_is_not_enough(vtb):
-    """Two pages of a chemistry reference share a template — the failure that
-    once deleted TiHKAL's compound #20 at 0.59 similarity. The bar sits well
-    above anything a shared template produces."""
     kept = [verify.shingles(words(
         "SYNTHESIS a solution of 3 g of the aldehyde in 20 mL of glacial "
         "acetic acid was treated with 4 g of nitroethane and heated for 2 h"))]
@@ -78,10 +58,6 @@ def test_an_empty_page_claims_no_coverage(vtb):
 
 
 def test_coverage_is_measured_against_the_absent_page_not_the_book(vtb):
-    """A short page wholly contained in a long one is fully covered; the long
-    page is not covered by the short one. The direction matters — otherwise a
-    lost page would be excused by any large page that happens to contain a
-    similar run."""
     short = words("a solution of the aldehyde in glacial acetic acid was "
                   "treated with nitroethane and heated")
     long = short + words("and then cooled filtered washed with water dried "

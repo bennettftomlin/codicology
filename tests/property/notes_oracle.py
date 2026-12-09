@@ -1,12 +1,4 @@
-"""Checks shared by the note-linker properties: what any linked book must
-satisfy whatever the linker decided, written without the linker's own
-patterns.
-
-The generators mark every call with a word "c<uid>" set hard against it and
-every note entry with a word "e<uid>" as its first word, and record what
-each was meant to answer. A link can then be judged by what the generator
-meant, not by what the linker found.
-"""
+"""Checks shared by the note-linker properties, written without the linker's own patterns."""
 from __future__ import annotations
 
 import html
@@ -22,7 +14,6 @@ _HREF = re.compile(r'\bhref="([^"]+)"')
 
 
 def parses(page: str) -> bool:
-    """Whether a page body is a well-formed XHTML fragment."""
     try:
         ET.fromstring(f'<div xmlns:epub="{EPUB_NS}">{page}</div>')
     except ET.ParseError:
@@ -31,10 +22,6 @@ def parses(page: str) -> bool:
 
 
 def unlinked(page: str) -> str:
-    """The page with every link a linker writes taken back off: anchors
-    unwrapped, the ids the linkers write dropped, a symbol call's added
-    superscript removed, whitespace removed. Linking adds links and nothing
-    else, so this must equal the same of the input."""
     page = re.sub(r'<sup><a epub:type="noteref"[^>]*>(\*\*|\*|†|‡)</a></sup>',
                   r"\1", page)
     page = re.sub(r"<a\b[^>]*>|</a>", "", page)
@@ -43,13 +30,10 @@ def unlinked(page: str) -> str:
 
 
 def bare(page: str) -> str:
-    """The same of an input page (which may carry paragraph attributes the
-    foot linker drops)."""
     return re.sub(r"\s+", "", page)
 
 
 def text_chars(page: str) -> str:
-    """The page's printed characters, markup and spacing gone."""
     return "".join(html.unescape(re.sub(r"<[^>]+>", " ", page)).split())
 
 
@@ -62,7 +46,6 @@ def page_of(href: str, here: int) -> "tuple[int, str]":
 
 
 def check_links(pages: "list[str]") -> None:
-    """Every id unique in the book; every href a linker wrote resolves."""
     seen: dict = {}
     for i, p in enumerate(pages):
         for ident in _ID.findall(p):
@@ -80,7 +63,6 @@ def check_links(pages: "list[str]") -> None:
 
 
 def shown_at(page: str, ident: str) -> str:
-    """The figure or symbol a note entry shows, read from where its id is."""
     at = page.index(f'id="{ident}"')
     rest = page[at:]
     rest = rest[rest.index(">") + 1:]
@@ -90,8 +72,6 @@ def shown_at(page: str, ident: str) -> str:
 
 
 def token_after(page: str, ident: str, letter: str = "e") -> "int | None":
-    """The generator's token for the entry whose id this is: the first
-    word "e<uid>" before that entry's paragraph or item closes."""
     at = page.index(f'id="{ident}"')
     end = re.compile(r"</p>|</li>").search(page, at)
     m = re.compile(rf"\b{letter}(\d+)\b").search(
@@ -100,7 +80,6 @@ def token_after(page: str, ident: str, letter: str = "e") -> "int | None":
 
 
 def noterefs(pages: "list[str]"):
-    """(page, call uid or None, shown, target page, target id) per link."""
     for i, p in enumerate(pages):
         for m in _NOTEREF.finditer(p):
             href = _HREF.search(m.group(1)).group(1)
@@ -113,9 +92,6 @@ def noterefs(pages: "list[str]"):
 
 def check_calls_meet_their_entries(pages, call_intent, entry_intent,
                                    tolerate=lambda want, got, i, tp: False):
-    """A linked call showing n reaches an entry showing n, and the entry the
-    generator meant it for (where the generator meant one). `tolerate`
-    names pairings the page cannot tell from the meant one."""
     for i, uid, shown, tp, tid in noterefs(pages):
         target = shown_at(pages[tp], tid)
         assert target == shown, \

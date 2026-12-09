@@ -1,11 +1,4 @@
-"""What could not be read can still be shown.
-
-A page that is kept and came through with nothing on it was printed as
-"[blank page N]". The Knights of Industry reproduces a handwritten note in
-facsimile; no reader could make words of it, and it shipped as a blank page
-where the facsimile was the whole point of the leaf. Such a page is now a
-picture of itself, when it carries as much ink as a page of text does.
-"""
+"""What could not be read can still be shown, as a picture of itself, when it carries ink."""
 import zipfile
 
 from PIL import Image, ImageDraw
@@ -48,7 +41,6 @@ def _printed(path):
 
 
 def _part_title(path):
-    """Two short lines in the middle of an empty page."""
     im = Image.new("RGB", (600, 800), "white")
     d = ImageDraw.Draw(im)
     d.rectangle((250, 300, 350, 308), fill=(40, 40, 40))
@@ -101,11 +93,6 @@ def test_a_page_that_was_read_is_never_replaced_by_its_picture(tmp_path):
 
 def test_a_printed_page_number_does_not_make_an_unread_page_look_read(
         tmp_path, monkeypatch):
-    """With the page list on, the page's number is set at the head of its
-    body before the body is asked whether it has anything on it. It had its
-    number, so it was not empty, so the note was not shown: the one page
-    this rule was written for went blank when its book was rebuilt with
-    page numbers."""
     paths = [_printed(tmp_path / "page_0000.png"),
              _written(tmp_path / "page_0001.png"),
              _part_title(tmp_path / "page_0002.png")]

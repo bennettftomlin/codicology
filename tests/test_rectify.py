@@ -1,11 +1,4 @@
-"""The page rectifier and what surrounds it.
-
-The model itself is a dependency, tested once as a smoke test when it is
-on hand. Everything this module adds around it — sizing the sheet from the
-grid, sampling along it, trimming the surround, refusing a sheet that lost
-its words — is deterministic and tested without the model, by handing the
-sampler grids whose right answer is known.
-"""
+"""The page rectifier and what surrounds it, tested without the model on grids whose answer is known."""
 import numpy as np
 import pytest
 
@@ -51,10 +44,6 @@ def test_sampling_along_an_identity_grid_returns_the_photograph():
 
 
 def test_sampling_undoes_a_known_perspective():
-    """A page photographed off-axis is a page seen through a homography; a
-    grid that is the page's rectangle pushed through the same homography
-    must bring the page back, at the size the camera recorded it — which
-    for a roughly overhead shot is the page's own."""
     page = _page()
     h, w = page.shape[:2]
     src = np.float32([[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]])
@@ -82,16 +71,13 @@ def test_paper_crop_trims_dark_surround_but_never_paper_or_a_plate():
     assert out.shape[1] <= w - int(w * 0.05) + 3 and out.shape[1] >= w - int(w * 0.05) - 3
     assert out.shape[0] <= h - int(h * 0.03) + 3 and out.shape[0] >= h - int(h * 0.03) - 3
     assert R.paper_crop(page).shape == page.shape, "clean paper is left alone"
-    plate = np.full((h, w, 3), 45, np.uint8)  # a dark full-page plate is content
+    plate = np.full((h, w, 3), 45, np.uint8)
     assert R.paper_crop(plate).shape == plate.shape
     deep = page.copy(); deep[:, :int(w * 0.3)] = 25   # more than the cap wants: refuse
     assert R.paper_crop(deep).shape[1] >= w - int(w * R.PAPER_MAX_TRIM) - 3
 
 
 def test_paper_crop_trims_through_a_sliver_to_the_spine_shadow():
-    """The split leaves a bright sliver of the facing page outside the
-    spine's shadow; a trim that stopped at the sliver kept the shadow's
-    dark line on a fifth of one book's pages."""
     page = _page()
     h, w = page.shape[:2]
     cut = page.copy()
@@ -101,44 +87,31 @@ def test_paper_crop_trims_through_a_sliver_to_the_spine_shadow():
     assert abs(out.shape[1] - (w - int(w * 0.04))) <= 3, out.shape
     g = cv2.cvtColor(out, cv2.COLOR_BGR2GRAY)
     assert np.median(g[:, :4]) > 150, "no dark line left at the edge"
-    # A rule under a running head sits behind a real margin, and rows never
-    # chain: the head above it stays.
     ruled = page.copy()
     ruled[int(h * 0.07):int(h * 0.07) + 4, :] = 30
     assert R.paper_crop(ruled).shape == page.shape
-    # A wider gap that is DIM — the facing page's penumbra — is surround too.
     penumbra = page.copy()
     penumbra[:, :int(w * 0.05)] = 160                # 0.68 of this paper
     penumbra[:, int(w * 0.05):int(w * 0.07)] = 35    # then the shadow
     out = R.paper_crop(penumbra)
     assert abs(out.shape[1] - (w - int(w * 0.07))) <= 3, out.shape
-    # ...but a vertical rule behind a margin at paper brightness is content.
     margined = page.copy()
     margined[:, int(w * 0.06):int(w * 0.06) + 3] = 30
     assert R.paper_crop(margined).shape == page.shape
 
 
 def test_paper_crop_never_walks_through_text_to_reach_a_plate():
-    """A plate covering the top 55% of the page, flush with the text
-    column's edge, once read as surround by the column median, and the
-    trim chained through the text beside it: a text column cut at the
-    page's inner edge. Surround is dark along the whole column; a plate
-    is not."""
     page = _page(w=900, h=1200)
     h, w = page.shape[:2]
     plated = page.copy()
-    plated[:int(h * 0.55), int(w * 0.5):int(w * 0.95)] = 40    # the plate, nearly to the edge
-    plated[:, int(w * 0.97):] = 60                              # a thin shadow at the edge itself
+    plated[:int(h * 0.55), int(w * 0.5):int(w * 0.95)] = 40
+    plated[:, int(w * 0.97):] = 60
     out = R.paper_crop(plated)
     assert out.shape[1] >= int(w * 0.97) - 3, out.shape           # only the shadow goes
 
 
 def _justified_page(w=1400, h=1900, n_lines=28):
-    """Paper with full-measure lines of dark strokes: a justified block.
-
-    Strokes are 7px — under the 9px black-hat kernel the edge reader
-    uses, which cannot see a feature thicker than itself (real type at
-    the probe scale is thinner still)."""
+    """Paper with full-measure lines of 7px strokes, under the 9px black-hat kernel the edge reader uses."""
     img = np.full((h, w, 3), 236, np.uint8)
     rng = np.random.default_rng(11)
     for k in range(n_lines):
@@ -172,7 +145,7 @@ def test_text_edges_read_a_justified_block():
     page = _justified_page()
     (aL, bL), (aR, bR), n = R.text_edges(page)
     assert n >= R.SQUARE_MIN_LINES
-    assert abs(aL) < 0.005 and abs(aR) < 0.005          # vertical edges
+    assert abs(aL) < 0.005 and abs(aR) < 0.005
     assert abs(bL - 180) < 12 and abs(bR - (1400 - 180)) < 12
 
 
@@ -186,15 +159,11 @@ def test_square_removes_a_trapezoid_and_leaves_a_square_page_alone():
     out, conv = R.square(skewed)
     assert abs(conv - before) < 0.2
     assert abs(_convergence(out)) < 0.3, _convergence(out)
-    # the canvas grows to hold the warped page, never shrinks
     assert out.shape[0] >= skewed.shape[0] and out.shape[1] >= skewed.shape[1]
     assert out.shape[1] < skewed.shape[1] * 1.1
 
 
 def test_square_levels_a_leaning_block_with_parallel_edges():
-    """A block whose edges are parallel but tilted has no trapezoid to
-    remove and still needs levelling: the deskew that used to do it
-    turned pages toward their insets. The edges are the measure."""
     page = _justified_page()
     h, w = page.shape[:2]
     M = cv2.getRotationMatrix2D((w / 2, h / 2), 1.2, 1.0)
@@ -209,14 +178,10 @@ def test_square_levels_a_leaning_block_with_parallel_edges():
 
 
 def test_square_keeps_every_pixel_of_the_page():
-    """Widening the block's narrow end pushes that end's margin outward;
-    a canvas of the page's own size lost whatever sat there. The canvas
-    now holds the whole warped page: ink that touched the page's edge
-    is still there, on paper fill, after squaring."""
     page = _justified_page()
     h, w = page.shape[:2]
-    page[40:52, 20:w - 20] = 30                        # a rule along the very top edge
-    page[h - 52:h - 40, 20:w - 20] = 30                # and along the bottom
+    page[40:52, 20:w - 20] = 30
+    page[h - 52:h - 40, 20:w - 20] = 30
     skewed = _keystoned(page)
     out, conv = R.square(skewed)
     assert abs(conv) > R.SQUARE_MIN_DEG
@@ -228,7 +193,7 @@ def test_square_keeps_every_pixel_of_the_page():
 
 def test_square_refuses_what_it_cannot_measure():
     sparse = np.full((1900, 1400, 3), 236, np.uint8)
-    sparse[300:316, 200:1200] = 30                    # one line is not a block
+    sparse[300:316, 200:1200] = 30
     out, conv = R.square(sparse)
     assert out is sparse and conv == 0.0
     absurd = _keystoned(_justified_page(), top_inset=260)   # ~8° is a misread, not a page
@@ -256,7 +221,6 @@ def test_capture_pages_splits_a_flat_spread_and_trims_each_page(vtb, monkeypatch
     assert info["rectified"] and info["split"] and info["kept_photo"] is None
     assert len(parts) == 2
     left, right = parts
-    # the desk strip is gone from the left page, the spine shadow from both
     assert left.shape[1] < 1200 - 20 and right.shape[1] < 1200 - 10
     for p in parts:
         g = cv2.cvtColor(p, cv2.COLOR_BGR2GRAY)
@@ -268,14 +232,10 @@ def test_a_missing_rectifier_keeps_the_photograph_and_says_so(vtb, monkeypatch, 
     photo = make_spread()
     parts, info = vtb.capture_pages(photo, enhance=False, deskew=False, workdir=None)
     assert info["kept_photo"] == "no rectifier" and not info["rectified"]
-    # a page can be seen in this photograph, so the spread is still split
     assert len(parts) == 2 and info["split"]
 
 
 def test_a_kept_photograph_of_a_closed_book_is_not_halved(vtb, monkeypatch, make_page):
-    """The rectifier refused a cover shot (its sheet read no words) and
-    the photograph was kept — a landscape frame holding a portrait
-    cover. Halving the frame made two pages of half a cover."""
     page = make_page()
     ph, pw = page.shape[:2]
     frame = np.full((ph + 200, int((ph + 200) * 1.4), 3), 30, np.uint8)
@@ -300,9 +260,6 @@ def test_a_sheet_that_lost_its_words_is_refused(vtb, monkeypatch, tmp_path):
 
 
 def test_a_witness_that_gave_no_testimony_cannot_refuse_a_sheet(vtb, monkeypatch, tmp_path):
-    """A timed-out tesseract once counted as "0 words" and a sheet the
-    photograph had read 462 words from was refused. No reading, no
-    verdict."""
     import subprocess
     photo = _page(w=1400, h=1000)
     sheet = np.full((900, 1300, 3), 230, np.uint8)
@@ -330,9 +287,6 @@ def test_the_witness_is_not_asked_about_a_page_with_nothing_to_read(vtb, monkeyp
 
 @needs_model
 def test_the_model_flattens_a_photographed_spread(vtb, make_spread):
-    """Smoke test on the synthetic spread every geometry test uses: the
-    model must run, return a sheet of plausible size, and leave less of
-    the desk in it than the photograph carries."""
     photo = make_spread()
     sheet, ok = R.rectify(photo)
     assert ok

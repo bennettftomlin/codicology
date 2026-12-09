@@ -1,9 +1,4 @@
-"""What is done with a second reading.
-
-The second reader is never taken on its own word. It is asked only where
-something that cannot invent has found the first reading wanting, and its
-answer is printed only where that same witness prefers it.
-"""
+"""What is done with a second reading: asked only where a witness found the first wanting, printed only where that witness prefers it."""
 import json
 
 import pytest
@@ -37,9 +32,6 @@ def _page_with(tmp_path, table_html):
 
 
 def test_a_table_that_lost_its_rows_takes_the_second_readers(tmp_path):
-    """Burning Up, Table 12, kept four of its six columns. The page is
-    typeset, the PDF says which figures stand where the table stands, and
-    the second reader's table holds them all."""
     page, items = _page_with(tmp_path, THIN)
     second = _Second("Suppose a firm faces this schedule:\n\n" + WHOLE)
     out, mended = vtb.mend_tables(items, page, second)
@@ -63,8 +55,6 @@ def test_a_second_table_no_better_than_the_first_is_not_taken(tmp_path):
 
 
 def test_a_larger_table_that_merely_contains_this_one_is_not_taken(tmp_path):
-    """The second reader may have run two tables into one. What it holds
-    beyond the figures printed in this table's place counts against it."""
     page, items = _page_with(tmp_path, THIN)
     bigger = WHOLE.replace("</table>", "".join(
         f"<tr><td>{100 + k}</td><td>{200 + k}</td></tr>" for k in range(6)) + "</table>")
@@ -89,8 +79,6 @@ def test_a_scan_has_no_witness_to_prefer_either_table(tmp_path):
 
 
 def test_a_figure_the_pdf_does_not_print_there_is_said(tmp_path):
-    """The table is still the better one and is taken. What it holds that
-    the PDF does not is named in the build's log beside the change."""
     page, items = _page_with(tmp_path, THIN)
     odd = WHOLE.replace("<th>Number of workers</th>", "<th>Number of workers, 1975</th>")
     out, mended = vtb.mend_tables(items, page, _Second(odd))
@@ -98,16 +86,12 @@ def test_a_figure_the_pdf_does_not_print_there_is_said(tmp_path):
 
 
 def test_a_box_that_stops_short_of_the_tables_last_column_is_looked_round(tmp_path):
-    """The first reader lost a column and drew its box without it. What the
-    second reader holds beyond the box is still printed beside it."""
     page, items = _page_with(tmp_path, THIN)
     x0, y0, x1, y1 = items[2].box
     narrow = items[2]._replace(box=(x0, y0, x0 + (x1 - x0) * 0.62, y1))
     out, mended = vtb.mend_tables(items[:2] + [narrow], page, _Second(WHOLE))
     assert len(mended) == 1 and mended[0][3] == [] and "<td>64</td>" in out[2].html
 
-
-# ── the readings themselves ──────────────────────────────────────────────────
 
 class _Reader:
     def __init__(self):
@@ -168,8 +152,6 @@ class _Down:
 
 
 def test_a_page_it_could_not_be_asked_about_is_asked_about_next_time(tmp_path):
-    """A server that failed to start once left every page it was tried on
-    filed as having nothing to say, and no later build asked again."""
     from codicology import second as second_
     page = _problem_page(tmp_path)
     cache_path = str(tmp_path / "book.second.gz")
@@ -187,7 +169,6 @@ def test_a_page_it_could_not_be_asked_about_is_asked_about_next_time(tmp_path):
 
 
 def test_without_a_cache_a_page_is_still_read_once_in_a_build(tmp_path):
-    """A page with a short table and an equation is put to it twice."""
     page = _problem_page(tmp_path)
     opinion = vtb.SecondOpinion(_Reader())
     assert opinion.reading(page) == opinion.reading(page)
@@ -195,8 +176,6 @@ def test_without_a_cache_a_page_is_still_read_once_in_a_build(tmp_path):
     assert opinion.summary() == ("second reader: asked about 1 page(s); "
                                  "nothing was changed on its word")
 
-
-# ── equations ────────────────────────────────────────────────────────────────
 
 IRON_PRINTED = "(90+30+30)(1+20/100) = 108 t. iron"
 IRON_FIRST = r"(90 + 30 + 30)(1 + \frac{2}{100}) = 108 \text{ t. iron}"
@@ -240,9 +219,6 @@ def test_an_equation_the_pdf_bears_out_is_not_asked_about(tmp_path):
 
 
 def test_on_a_typeset_page_the_pdfs_symbols_choose_between_two_readings(tmp_path):
-    """The first reader dropped a digit from a fraction. The PDF's text has
-    no fraction bar to show, but it has the digits, and the second reading
-    is nearer them."""
     page = _equation_page(tmp_path)
     out, changed, _ = vtb.mend_equations(
         [_equation(IRON_FIRST)], page, _Second("so that\n\n$$ " + IRON_SECOND + " $$\n"))
@@ -261,10 +237,6 @@ def test_a_second_reading_further_from_the_pdf_is_not_taken(tmp_path):
 
 
 def test_on_a_scan_a_difference_in_figures_alone_goes_to_the_second_reader(tmp_path):
-    """Sraffa, section 27: (1 + 2/100) three times where the page prints
-    20/100. There is no PDF text on a scan to say so. On figures the second
-    reader has a record: it held 93% of the figures PDFs print where the
-    first held 75%."""
     page = _equation_page(tmp_path, scan=True)
     out, changed, differ = vtb.mend_equations(
         [_equation(IRON_FIRST)], page, _Second("$$ " + IRON_SECOND + " $$"))
@@ -272,8 +244,6 @@ def test_on_a_scan_a_difference_in_figures_alone_goes_to_the_second_reader(tmp_p
 
 
 def test_a_second_reading_with_a_digit_fewer_is_listed_and_not_taken(tmp_path):
-    """The same page the other way round: had the first reader the 20 and
-    the second the 2, the second would be the one that dropped a figure."""
     page = _equation_page(tmp_path, scan=True)
     items = [_equation(IRON_SECOND)]
     out, changed, differ = vtb.mend_equations(items, page,
@@ -294,9 +264,6 @@ def test_what_counts_as_differing_in_figures_alone(first, second, alone):
 
 
 def test_a_system_set_as_one_block_is_matched_to_its_lines(tmp_path):
-    """The first reader sets a system of equations as one aligned block and
-    the second as a line each. They are the same mathematics, and differ in
-    one subscript."""
     page = _equation_page(tmp_path, scan=True)
     block = (r"\begin{aligned} (A_a p_a + B_a p_b)(1 + r) &amp;= A p_a \\ "
              r"(A_{bp_c} + B_b p_b)(1 + r) &amp;= B p_k \end{aligned}")
@@ -339,10 +306,6 @@ def test_a_prime_before_or_after_its_subscript_is_one_symbol(vtb_unused=None):
 
 
 def test_a_reading_that_runs_the_symbols_together_is_not_taken(tmp_path):
-    """Principles of Microeconomics, page 403: seven short formulas on one
-    line. The first reader dropped a letter (PL for APL). The second has
-    every letter and runs each formula into the next ("LAPL", "LTVC",
-    "TCATC"), which the PDF's text, having no spaces, cannot object to."""
     page = _equation_page(tmp_path, scan=True)
     first = r"MPL = \Delta Q / \Delta L PL = Q / L TVC + TFC = TC ATC = TC / Q"
     theirs = (r"\text{MPL} = \Delta Q / \Delta \text{LAPL} = Q / \text{LTVC} + "
@@ -351,8 +314,6 @@ def test_a_reading_that_runs_the_symbols_together_is_not_taken(tmp_path):
     out, changed, differ = vtb.mend_equations(items, page, _Second("$$ " + theirs + " $$"))
     assert out == items and changed == [] and len(differ) == 1
 
-
-# ── an account that outlasts the build's log ─────────────────────────────────
 
 def test_changes_and_differences_are_written_out_beside_the_readings(tmp_path):
     from codicology import second as second_
@@ -385,8 +346,6 @@ def test_without_a_cache_there_is_nowhere_to_write_it(tmp_path):
     assert opinion.sheet_path() is None and opinion.write_sheet() is None
 
 
-# ── found on review ──────────────────────────────────────────────────────────
-
 @pytest.mark.parametrize("first, printed, whole", [
     ("x=10", "x=10", True),
     ("x=10", "x=10(3)", True),              # the equation's number follows
@@ -402,8 +361,6 @@ def test_a_reading_that_is_a_piece_of_a_printed_number_is_not_borne_out(
 
 
 def test_an_equation_that_lost_its_last_digit_is_put_to_the_second_reader(tmp_path):
-    """The gate asked only whether the reading was somewhere in the PDF's
-    symbols, and one that stops a digit short is."""
     page = _equation_page(tmp_path, printed="r = R(1 - 1/3) = 100")
     short, whole = r"r = R(1 - \frac{1}{3}) = 10", r"r = R(1 - \frac{1}{3}) = 100"
     assert vtb._flat_tex(short) in "r=R(1-1/3)=100", "the old gate let it by"
@@ -414,8 +371,6 @@ def test_an_equation_that_lost_its_last_digit_is_put_to_the_second_reader(tmp_pa
 
 
 def test_one_equation_of_the_second_readers_answers_one_block(tmp_path):
-    """Two blocks the first reader read alike, and one equation offered:
-    it is printed once."""
     page = _equation_page(tmp_path, scan=True)
     items = [_equation(IRON_FIRST), _equation(IRON_FIRST, box=(0.10, 0.52, 0.80, 0.56))]
     out, changed, _ = vtb.mend_equations(items, page,
@@ -425,9 +380,6 @@ def test_one_equation_of_the_second_readers_answers_one_block(tmp_path):
 
 
 def test_a_build_that_asked_nothing_takes_an_old_account_away(tmp_path, monkeypatch):
-    """The account was only written, or removed, when the second reader had
-    been asked something: a rebuild that no longer needed it left the last
-    build's changes described beside a book that no longer has them."""
     from codicology import second as second_
     from test_unvouched import PRINTED, _blocks, _leaf
 

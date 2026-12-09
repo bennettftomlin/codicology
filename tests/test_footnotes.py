@@ -1,22 +1,5 @@
-"""Same-page footnotes: symbols and numbers, bound only where the page itself
-settles the match.
+"""Same-page footnotes: symbols and numbers, bound only where the page itself settles the match."""
 
-The symbol path has carried 249 live links in one book since before these
-tests existed; they pin its behavior down now because the numbered path is
-being added beside it, and "beside" is exactly where a regression would land.
-
-The numbered path answers a book that footnotes with digits at the page foot.
-Digits are everywhere in a book — folios, years, section numbers — so a
-marker counts only as a bare <sup>, the block below the rule must be SHAPED
-like feet (no heading, opens with a foot, nearly all its words inside
-foot-shaped paragraphs), and the pass runs only when the caller says the
-book's numbers are not already spoken for by an endnotes section. Every
-guard costs recall somewhere; an unlinked marker is just the page as printed,
-which is the cheap side to fail on.
-"""
-
-
-# ── the symbol path, as it has always behaved ────────────────────────────────
 
 def test_one_asterisk_above_and_below_links(vtb):
     bodies = ["<p>A claim*</p><hr/><p>* The evidence.</p>"]
@@ -46,8 +29,6 @@ def test_a_page_without_a_rule_is_untouched(vtb):
     assert bodies[0] == "<p>A claim* with no foot.</p>"
 
 
-# ── the numbered path ────────────────────────────────────────────────────────
-
 def test_numbered_markers_link_to_their_feet(vtb):
     bodies = ["<p>A claim.<sup>1</sup> Another.<sup>2</sup></p><hr/>"
               "<p>1. The first source.</p><p>2. The second.</p>"]
@@ -59,7 +40,6 @@ def test_numbered_markers_link_to_their_feet(vtb):
 
 
 def test_numbering_may_run_on_through_the_chapter(vtb):
-    """Continuous numbering: page carries markers 17 and 18, not 1 and 2."""
     bodies = ["<p>Claim.<sup>17</sup> More.<sup>18</sup></p><hr/>"
               "<p>17. A source.</p><p>18. Another.</p>"]
     stats = vtb.link_footnotes(bodies, allow_numbered=True)
@@ -67,7 +47,6 @@ def test_numbering_may_run_on_through_the_chapter(vtb):
 
 
 def test_scope_is_the_page_not_the_book(vtb):
-    """Marker 1 on each of two pages: each binds to its own foot."""
     bodies = ["<p>First page.<sup>1</sup></p><hr/><p>1. First foot.</p>",
               "<p>Second page.<sup>1</sup></p><hr/><p>1. Second foot.</p>"]
     stats = vtb.link_footnotes(bodies, allow_numbered=True)
@@ -77,9 +56,6 @@ def test_scope_is_the_page_not_the_book(vtb):
 
 
 def test_a_number_in_prose_is_not_a_marker(vtb):
-    """"1918 was the year" contains no marker; only a bare <sup> counts.
-    And a year opening a paragraph is not a foot number — four digits is a
-    date, not a footnote, so a block of such paragraphs is not feet."""
     bodies = ["<p>In 1918 the war ended.<sup>3</sup></p><hr/>"
               "<p>3. On the armistice of 1918.</p>"]
     stats = vtb.link_footnotes(bodies, allow_numbered=True)
@@ -93,11 +69,6 @@ def test_a_number_in_prose_is_not_a_marker(vtb):
 
 
 def test_numbered_pass_is_off_unless_the_caller_allows_it(vtb):
-    """The book decides. A book with an endnotes section resolves its numbered
-    markers there — build_epub passes allow_numbered only when no Notes head
-    exists — so by default a rule page's numbers stay untouched for the
-    endnote linker. This is The Invisible Government's shape: symbol feet and
-    numbered endnote markers on the same rule pages."""
     bodies = ["<p>Claim* and endnoted.<sup>44</sup></p><hr/>"
               "<p>* The starred foot.</p><p>44. Looks like a foot too.</p>"]
     stats = vtb.link_footnotes(bodies)
@@ -114,8 +85,6 @@ def test_a_marker_with_no_answering_foot_stays_plain(vtb):
 
 
 def test_a_section_divider_rule_is_not_a_footnote_rule(vtb):
-    """An hr followed by a heading and the bulk of the page divides sections;
-    binding across it would link a marker to a numbered list item."""
     bodies = ["<p>Short opening.<sup>1</sup></p><hr/>"
               "<h2>THE NEXT SECTION</h2>"
               "<p>1. A numbered point in a list, not a footnote, followed by "
@@ -142,27 +111,18 @@ def test_symbols_and_numbers_share_a_page_without_collision(vtb):
 
 
 def test_a_symbol_linked_marker_is_not_reclaimed_by_the_number_pass(vtb):
-    """After the symbol pass rewrites its marker, the anchor's digits must not
-    read as a bare numbered marker to the second pass."""
     bodies = ["<p>Starred*</p><hr/><p>* Foot with a 7 in it.</p>"]
     stats = vtb.link_footnotes(bodies, allow_numbered=True)
     assert stats["linked"] == 1 and stats["numbered"] == 0
 
 
 def test_an_endnote_marker_is_left_for_the_endnote_linker(vtb):
-    """A page with markers but no rule belongs to link_notes, and after
-    link_footnotes declines it the endnote pass must still see bare sups."""
     bodies = ["<p>Endnoted claim.<sup>12</sup></p>"]
     vtb.link_footnotes(bodies)
     assert bodies[0] == "<p>Endnoted claim.<sup>12</sup></p>"
 
 
-# ── the superscript rendering, and pages the layout gave no rule ─────────────
-
 def test_a_foot_numbered_in_superscript_is_read(vtb):
-    """When Protest Becomes Crime writes "<p><sup>2</sup> See: …" on some
-    pages and "<p>1. According to …" on others. Only the second was
-    understood, which cost it 52 of its 63 footnotes."""
     bodies = ["<p>Claim.<sup>1</sup> Another.<sup>2</sup></p><hr/>"
               "<p><sup>1</sup> First source.</p><p><sup>2</sup> Second.</p>"]
     stats = vtb.link_footnotes(bodies, allow_numbered=True)
@@ -178,8 +138,6 @@ def test_both_renderings_on_one_page(vtb):
 
 
 def test_a_foot_block_under_no_rule_is_found(vtb):
-    """Seven pages of that book carry a plain foot block with no rule at
-    all, and the pass skipped them on its first line."""
     body = ("<p>" + "Body prose about the case. " * 12 + "Claim.<sup>1</sup></p>"
             "<p><sup>1</sup> The foot of the page.</p>")
     bodies = [body]
@@ -188,16 +146,12 @@ def test_a_foot_block_under_no_rule_is_found(vtb):
 
 
 def test_a_ruleless_page_needs_a_page_above_the_feet(vtb):
-    """A page that is nothing but numbered paragraphs is a list or a notes
-    page, not a page with feet under it."""
     bodies = ["<p><sup>1</sup> One.</p><p><sup>2</sup> Two.</p>"
               "<p><sup>3</sup> Three.</p>"]
     assert vtb.link_footnotes(bodies, allow_numbered=True)["ruleless"] == 0
 
 
 def test_a_ruleless_page_needs_the_feet_at_the_end(vtb):
-    """A superscript-led paragraph in the middle, with prose after it, is
-    not a foot block — the block is the last thing on its page."""
     body = ("<p>" + "Body prose. " * 12 + "Claim.<sup>1</sup></p>"
             "<p><sup>1</sup> Looks like a foot.</p>"
             "<p>" + "But the page carries on afterwards. " * 8 + "</p>")
@@ -206,8 +160,6 @@ def test_a_ruleless_page_needs_the_feet_at_the_end(vtb):
 
 
 def test_the_ruleless_path_is_off_when_numbers_belong_to_endnotes(vtb):
-    """A book with an endnotes section resolves its numbers there; without
-    a rule there is not even a printed boundary to argue otherwise."""
     body = ("<p>" + "Body prose. " * 12 + "Claim.<sup>44</sup></p>"
             "<p><sup>44</sup> Would look like a foot.</p>")
     bodies = [body]
@@ -216,15 +168,11 @@ def test_the_ruleless_path_is_off_when_numbers_belong_to_endnotes(vtb):
 
 
 def test_a_ruleless_page_with_no_superscript_feet_is_untouched(vtb):
-    """Plain "1." paragraphs at the foot are not enough without a rule: an
-    ordinary numbered list at the end of a page looks exactly the same."""
     body = ("<p>" + "Body prose. " * 12 + "Claim.<sup>1</sup></p>"
             "<p>1. Could be a list item.</p>")
     bodies = [body]
     assert vtb.link_footnotes(bodies, allow_numbered=True)["ruleless"] == 0
 
-
-# ── a note that runs over the page ───────────────────────────────────────────
 
 PROSE = ("<p>The photograph was taken on the night shift and shows what the "
          "report calls a stress position, held for some hours.<sup>3</sup> "
@@ -243,10 +191,6 @@ def _over_the_page(prev_last="the Hooded Man and the Statue of Liberty be-",
 
 
 def test_a_page_whose_feet_open_with_the_end_of_the_last_pages_note_links(vtb):
-    """Kill Boxes, page 13. The foot of the page opens with the last lines of
-    note 2 from the page before, with no number, so the block did not open
-    with a foot and neither note 3 nor note 4 was linked. Twenty-seven pages
-    of that book, and every note on them."""
     bodies = _over_the_page()
     stats = vtb.link_footnotes(bodies, allow_numbered=True)
     assert stats["numbered"] == 3
@@ -260,8 +204,6 @@ def test_the_same_page_without_a_tail_links_as_before(vtb):
 
 
 def test_prose_under_a_rule_is_not_a_tail(vtb):
-    """A divider with a paragraph and a numbered list under it. The page
-    before finished its last note, and the paragraph begins a sentence."""
     bodies = _over_the_page(
         prev_last="the two figures.",
         tail="<p>These remarks need three qualifications before they stand.</p>")
@@ -275,8 +217,6 @@ def test_three_paragraphs_before_the_first_number_are_not_a_tail(vtb):
     assert "fn-p1-" not in bodies[1]
 
 
-# ── a note of more than one paragraph ────────────────────────────────────────
-
 TWO_PARAS = ("<p>The thesis may seem unplausible.<sup>4</sup> It is not, and "
              "the reasons are given at length in the essay that follows this "
              "one, which takes the opposite view of the same ledgers.</p><hr/>"
@@ -289,9 +229,6 @@ TWO_PARAS = ("<p>The thesis may seem unplausible.<sup>4</sup> It is not, and "
 
 
 def test_a_note_with_a_second_paragraph_links_where_the_layout_called_it_a_note(vtb):
-    """Studies in the History of Accounting, page 19. The second paragraph
-    of note 4 has no number, so the block was not feet throughout and the
-    call stayed plain. The layout had called both paragraphs footnotes."""
     bodies = [TWO_PARAS]
     stats = vtb.link_footnotes(bodies, allow_numbered=True, foot_labelled=[1.0])
     assert stats["numbered"] == 1 and 'href="#fn-p0-n4"' in bodies[0]
@@ -303,9 +240,6 @@ def test_without_the_layouts_word_the_shape_still_decides(vtb):
     assert vtb.link_footnotes(bodies, allow_numbered=True,
                               foot_labelled=[0.4])["numbered"] == 0
 
-
-
-# ── a table's own notes ──────────────────────────────────────────────────────
 
 GROWTH = "<p>" + "The corporations grew faster than the national wealth. " * 6 + "</p>"
 
@@ -322,8 +256,6 @@ NOTES = ("<p><sup>1</sup> Estimate from capital stocks.</p>"
 
 
 def test_a_table_s_notes_link_to_its_cells(vtb):
-    """The Modern Corporation: notes straight after a table, numbered from
-    one, answering superscripts in its cells — with no rule over them."""
     bodies = [GROWTH + _table() + NOTES + GROWTH]
     stats = vtb.link_footnotes(bodies)          # whatever the book's endnotes
     b = bodies[0]
@@ -354,8 +286,6 @@ def test_notes_that_do_not_count_from_one_are_not_the_table_s(vtb):
     assert vtb.link_footnotes(bodies)["table"] == 0
 
 
-# ── the end of a note carried over, above a rule of its own ─────────────────
-
 def test_the_page_divides_at_the_rule_its_feet_are_under(vtb):
     bodies = ["<p>companies to make a total of 1,000, so the error is small.</p><hr/>"
               + GROWTH.replace("wealth.", "wealth.<sup>21</sup>", 1)
@@ -367,8 +297,6 @@ def test_the_page_divides_at_the_rule_its_feet_are_under(vtb):
 
 
 def test_a_linked_foot_keeps_the_dress_it_was_printed_in(vtb):
-    """A superscript foot stays a superscript, and no foot gains a full stop
-    the book did not print — every one used to come out "21."."""
     bodies = ["<p>Claim.<sup>21</sup> More.<sup>22</sup> Last.<sup>23</sup></p><hr/>"
               "<p><sup>21</sup> The census.</p><p>22) A bulletin.</p><p>23. Ibid.</p>"]
     assert vtb.link_footnotes(bodies, allow_numbered=True)["numbered"] == 3
@@ -378,11 +306,7 @@ def test_a_linked_foot_keeps_the_dress_it_was_printed_in(vtb):
     assert '<p id="fn-p0-n23"><a href="#fnref-p0-n23">23.</a> Ibid.' in b
 
 
-# ── a foot the reader set down out of place ─────────────────────────────────
-
 def test_a_foot_set_between_paragraphs_still_links(vtb):
-    """The Modern Corporation p253: no rule, and the foot read in between
-    two paragraphs of the page's prose."""
     prose = "The directors were held to a standard of care in every case. " * 4
     bodies = [f"<p>{prose}The question of interlocking directors.<sup>5</sup></p>"
               "<p><sup>5</sup> Robotham v. Prudential Insurance Co., 64 N.J. Eq. 673.</p>"
@@ -402,7 +326,6 @@ def test_a_foot_above_the_rule_links_and_one_below_is_left_to_the_shape(vtb):
 
 
 def test_a_raised_foot_number_needs_no_space_after_it(vtb):
-    """Gilded Rage: "<sup>1</sup><a href=…>", the address hard against it."""
     prose = "Thiel donated a large sum to the campaign that autumn. " * 4
     bodies = [f"<p>{prose}accurate.<sup>1</sup></p><hr/>"
               '<p><sup>1</sup><a href="https://example.org/a">https://example.org/a</a></p>']
@@ -410,7 +333,6 @@ def test_a_raised_foot_number_needs_no_space_after_it(vtb):
 
 
 def test_feet_set_as_a_list_closing_the_page(vtb):
-    """Disturbing Times: no rule, the feet a list of "10 During…" items."""
     prose = "Scholars in the field have long argued over the term itself. " * 4
     bodies = [f"<p>{prose}one.<sup>10</sup> And another.<sup>11</sup></p>"
               '<ol style="list-style-type: none;"><li>10 During one incident.</li>'

@@ -1,18 +1,4 @@
-"""Endnotes (notes.link_chapter_notes and notes.link_notes) on generated
-books.
-
-link_chapter_notes: a "Notes" section closes each chapter, and "markers
-between one section and the next belong to the next, and that is the whole
-rule". link_notes: one back-of-book section grouped by chapter, "a marker
-is linked only when its chapter scope is settled and exactly one note
-answers to its number there". So, whatever the book:
-
-- linking adds links and nothing else (an entry keeps its printed dress);
-- every href resolves, every id is unique;
-- a linked call showing n reaches an entry showing n, in the call's own
-  chapter (the generator records which chapter every call and entry is);
-- pages still parse; a second run over the linked book breaks nothing.
-"""
+"""Endnotes (notes.link_chapter_notes and notes.link_notes) on generated books."""
 from __future__ import annotations
 
 import random
@@ -41,7 +27,6 @@ def _calls(rnd: random.Random, k: int) -> "list[int]":
 
 def _body_pages(book: Book, chapter: int, calls: "list[int]", n_pages: int,
                 prose_list: bool) -> "list[str]":
-    """The chapter's prose over n_pages, its calls in reading order."""
     rnd = book.rnd
     inserts = [book.call(("ch", chapter, n), str(n)) for n in calls]
     cuts = sorted(rnd.choices(range(len(inserts) + 1), k=n_pages - 1))
@@ -104,18 +89,14 @@ def _join(entries: "list[str]", dress: str) -> str:
 # Shapes that produce wrong links today, each pinned as a failing example in
 # test_notes_linker_findings.py. They are kept out of the search so the
 # properties go on looking for other faults; turn one on once it is mended.
-LOSE_CHAPTER_ENTRIES = True    # entries lost from chapter-end notes (mended 2026-11-19)
-RUN_ON_HEAD_PAGE = True        # a chapter begun on the page of the last one's (mended 2026-11-19)
+LOSE_CHAPTER_ENTRIES = True    # entries lost from chapter-end notes
+RUN_ON_HEAD_PAGE = True        # a chapter begun on the page of the last one's
                                # notes head (on a later notes page it is in)
 GUESS_CHAPTERS = False         # link_notes placing calls by their numbers alone
 
 
 @st.composite
 def chapter_books(draw, lose_entries=None, run_on_head_page=None):
-    """Chapters each closed by its own Notes section: entries in three
-    dresses, a section running over a page, lost entries and calls, notes
-    cited twice or out of order, numbered lists in the prose, and (now and
-    then) the next chapter beginning on the page its notes end."""
     book = Book(random.Random(draw(st.integers(0, 2**32 - 1))))
     rnd = book.rnd
     n_ch = draw(st.integers(2, 4))
@@ -191,8 +172,6 @@ def test_chapter_notes_pages_still_parse(case):
 # section) can collide. That path does not exist in a build.
 
 
-# ── one back-of-book section ────────────────────────────────────────────────
-
 _GROUP_HEADS = (lambda c: f"<h2>Chapter {c + 1}</h2>",
                 lambda c: f"<h2>CHAPTER {c + 1}</h2>",
                 lambda c: f"<h3>{c + 1}. The Mills</h3>",
@@ -201,12 +180,7 @@ _GROUP_HEADS = (lambda c: f"<h2>Chapter {c + 1}</h2>",
 
 @st.composite
 def back_of_book(draw, settled=None):
-    """Chapters with calls numbered from 1 in each, then one Notes section
-    grouped by chapter heads in one of several dresses. Lost calls, lost
-    entries, notes cited twice, a chapter with a single note, a group head
-    the reading lost. `settled`: the group heads carry chapter numbers and
-    the contents says where each chapter begins, so no call's chapter is a
-    guess."""
+    """`settled`: group heads carry chapter numbers and the contents says where each chapter begins."""
     settled = (not GUESS_CHAPTERS) if settled is None else settled
     book = Book(random.Random(draw(st.integers(0, 2**32 - 1))))
     rnd = book.rnd
@@ -229,7 +203,6 @@ def back_of_book(draw, settled=None):
     for c, k in enumerate(ks):
         ents = _entries(book, c, k, dress)
         section.append(("" if c == lost_head else head(c)) + _join(ents, dress))
-    # the section laid over pages
     per = draw(st.integers(1, 3))
     for j in range(0, len(section), per):
         pages.append("".join(section[j:j + per]))

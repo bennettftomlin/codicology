@@ -1,13 +1,4 @@
-"""A third reader's vote on a scanned equation.
-
-Where two readers differ on an equation of a scan, nothing printed can say
-which is the page. A third reader is shown the block and asked for the
-formula, and the reading that has another reader on its side at every point
-where it differs is the one printed: the second reader's, the third's own,
-or the first's as it stood. Tried on the fourteen equations of Sraffa's
-Production of Commodities on which the first two differ, that is the
-printed equation in twelve, and in none is it worse than what stood.
-"""
+"""A third reader's vote on a scanned equation."""
 import gzip
 import json
 
@@ -17,13 +8,11 @@ from PIL import Image
 from codicology import doctor, pipeline as vtb, second, third
 from test_second_opinion import EQ_BOX, _Second, _equation, _equation_page
 
-# Sraffa, page 100: the first reader has an A for the Λ, the second a p for
-# the ρ, and the third has both symbols
+# the first reader has an A for the Λ, the second a p for the ρ, the third has both symbols
 RENT_FIRST = r"(A_{c_1}p_a + \dots + K_{c_1}p_k)(1+r) + L_{c_1}w + A_1\rho_1 = C_{(1)}p_c"
 RENT_SECOND = r"(A_{c_1}p_a + \dots + K_{c_1}p_k)(1+r) + L_{c_1}w + \Lambda_1 p_1 = C_{(1)}p_c"
 RENT_THIRD = (r"\left(A _ {c _ {1}} p _ {a} +. + K _ {c _ {1}} p _ {k}\right) (1 + r) "
               r"+ L _ {c _ {1}} w + \Lambda_ {1} \rho_ {1} = C _ {(1)} p _ {c}")
-# page 17: a subscript and a price the first reader had wrong
 SYSTEM_FIRST = r"(A_b p_c + B_b p_b + \dots + K_b p_k)(1+r) = B p_k"
 SYSTEM_SECOND = r"(A_b p_a + B_b p_b + \dots + K_b p_k)(1+r) = B p_b"
 SYSTEM_THIRD = (r"\left(A _ {b} p _ {a} + B _ {b} p _ {b} + \dots + K _ {b} p _ {k}"
@@ -48,8 +37,6 @@ def _vote(tmp_path, first, theirs, said, page=None):
     return out[0].html, changed, differ, voter
 
 
-# ── the reading two of three have at every point ─────────────────────────────
-
 @pytest.mark.parametrize("flats, which", [
     (["Bpk", "Bpb", "Bpb"], 1),                 # the second and the third agree
     (["A1ρ1", "Λ1p1", "Λ1ρ1"], 2),              # each of the others half right
@@ -68,8 +55,6 @@ def test_a_reading_is_the_majority_only_if_backed_at_every_point():
     it in one: there is no reading two readers have throughout."""
     assert vtb.majority_reading(["a+b=c", "x+b=z", "x+b=q"]) is None
 
-
-# ── three ways of writing one equation ───────────────────────────────────────
 
 def test_three_readers_writing_one_equation_come_out_the_same():
     a = vtb._flat_tex(r"p'_a(A_a q''_a) \frac{(1+r)^n - 1}{r} = \{L_g w\}")
@@ -100,8 +85,6 @@ def test_the_lines_of_an_array_are_its_equations():
     assert vtb._tex_rows("a = b") == ["a = b"]
 
 
-# ── the vote, in the rule ────────────────────────────────────────────────────
-
 def test_where_the_third_sides_with_the_second_the_second_is_printed(tmp_path):
     html_, changed, differ, voter = _vote(tmp_path, SYSTEM_FIRST, SYSTEM_SECOND,
                                           "$$ " + SYSTEM_THIRD + " $$")
@@ -122,8 +105,6 @@ def test_where_each_of_the_others_is_half_right_the_thirds_own_is_printed(tmp_pa
 
 
 def test_where_the_third_sides_with_the_first_it_stands_and_is_still_listed(tmp_path):
-    """Listed, because two readers can share a mistake: of the three such
-    equations in Sraffa, two are still wrong."""
     html_, changed, differ, _ = _vote(tmp_path, SYSTEM_SECOND, SYSTEM_FIRST,
                                       "$$ " + SYSTEM_THIRD + " $$")
     assert html_ == f'<math display="block">{SYSTEM_SECOND}</math>'
@@ -140,10 +121,6 @@ def test_three_readings_of_one_symbol_settle_nothing(tmp_path):
 
 
 def test_a_majority_with_fewer_figures_than_the_first_is_not_printed(tmp_path):
-    """Principles of Microeconomics, page 634: the 1 of "1 + r" stood in a
-    different place in two readings, so the one reading that lacked it had
-    a reader with it at each point. The PDF had the answer there. On a scan
-    nothing would."""
     first = r"NPV_0 = R_0 - C_0 + \frac{R_1 - C_1}{1 + r}"
     html_, changed, differ, _ = _vote(tmp_path, first,
                                       r"NPV_0 = R_0 - C_0 + \frac{R_1 - C_1}{r}",
@@ -153,8 +130,6 @@ def test_a_majority_with_fewer_figures_than_the_first_is_not_printed(tmp_path):
 
 
 def test_a_third_reader_with_nothing_to_say_leaves_the_rule_as_it_was(tmp_path):
-    """No answer, or an answer about something else: a difference in
-    figures alone still goes to the second reader, and any other is listed."""
     page = _equation_page(tmp_path, scan=True)
     for said in (None, "$$ E = mc^2 $$"):
         html_, changed, differ, _ = _vote(tmp_path, SYSTEM_FIRST, SYSTEM_SECOND,
@@ -182,8 +157,6 @@ def test_on_a_typeset_page_the_pdf_is_asked_and_the_third_reader_is_not(tmp_path
 
 
 def test_a_block_of_several_lines_is_matched_line_by_line(tmp_path):
-    """One block, two equations in it, and the third reader's array of both:
-    each equation is voted on with its own line."""
     page = _equation_page(tmp_path, scan=True)
     other = r"(A_k p_a + B_k p_b + \dots + K_k p_k)(1+r) = K p_k"
     block = vtb.PageItem(
@@ -197,11 +170,7 @@ def test_a_block_of_several_lines_is_matched_line_by_line(tmp_path):
     assert len(changed) == 1 and differ == []
 
 
-# ── found on review ──────────────────────────────────────────────────────────
-
 def test_cases_and_matrices_are_not_cut_at_their_rows():
-    """Their rows are parts of one thing. Cut there, the first row carried
-    the \\begin and the last the \\end, and one of them was printed."""
     whole = r"\begin{cases} L_1 = 2 x + 3 y \\ z = 4 \end{cases}"
     assert vtb._tex_rows(whole) == [whole]
     assert vtb._tex_rows(r"\begin{aligned}{x} &= 1 \end{aligned}") == ["{x} &= 1"]
@@ -220,8 +189,6 @@ def test_what_is_printed_from_the_third_reader_closes_what_it_opens(tex, alone):
 
 
 def test_a_third_reading_not_fit_to_print_is_not_printed(tmp_path):
-    """It is the majority, and it is half an environment: the equation is
-    listed and the first reader's stands."""
     broken = RENT_THIRD.replace(r"\left(A", r"\begin{cases} \left(A")
     html_, changed, differ, _ = _vote(tmp_path, RENT_FIRST, RENT_SECOND,
                                       "$$ " + broken + " $$")
@@ -255,9 +222,6 @@ def test_a_rows_end_inside_a_fraction_does_not_hide_its_brace():
 
 
 def test_a_vote_that_settles_nothing_leaves_a_dropped_figure_to_the_second(tmp_path):
-    """Three readings, no two alike. Before there was a third reader the
-    second's figure was taken where figures were all that differed, and a
-    third that has only muddied it does not take that away."""
     first = r"(90 + 30 + 30)(1 + \frac{2}{100}) = 108 \text{ t. iron}"
     theirs = r"(90 + 30 + 30)(1 + \frac{20}{100}) = 108 \text{ t. iron}"
     third_ = r"$$ (90 + 30 + 30)(1 + \frac{26}{100}) = 108 \text{ t. iron} $$"
@@ -267,8 +231,6 @@ def test_a_vote_that_settles_nothing_leaves_a_dropped_figure_to_the_second(tmp_p
 
 
 def test_where_the_third_sides_with_the_first_on_a_figure_it_is_not_taken(tmp_path):
-    """Two readers have 2/100. The second's 20 may be the one that was
-    supplied."""
     first = r"(90 + 30 + 30)(1 + \frac{2}{100}) = 108 \text{ t. iron}"
     theirs = r"(90 + 30 + 30)(1 + \frac{20}{100}) = 108 \text{ t. iron}"
     html_, changed, differ, _ = _vote(tmp_path, first, theirs, "$$ " + first + " $$")
@@ -277,8 +239,6 @@ def test_where_the_third_sides_with_the_first_on_a_figure_it_is_not_taken(tmp_pa
 
 
 def test_one_line_of_the_third_readers_is_printed_once(tmp_path):
-    """Two equations of one block that the first reader read alike, and one
-    line from the third: it answers for the first of them only."""
     page = _equation_page(tmp_path, scan=True)
     block = vtb.PageItem(
         html=f'<math display="block">{RENT_FIRST}</math>'
@@ -310,8 +270,6 @@ def test_the_account_says_how_each_vote_went(tmp_path):
     assert "      (the third reader sides with the second)" in said
     assert "      (the third reader sides with the first)" in said
 
-
-# ── the asking ───────────────────────────────────────────────────────────────
 
 class _Reader:
     def __init__(self, answer="\n$$\nE = m c ^ {2}\n$$"):
@@ -385,8 +343,6 @@ def test_what_comes_back_is_the_tex_without_its_marks():
     assert third.formula("\n$$\na = b\n$$") == "a = b"
     assert third.formula("") is None and third.formula(None) is None
 
-
-# ── installed or not ─────────────────────────────────────────────────────────
 
 def test_no_third_reader_is_neither_a_problem_nor_a_warning(monkeypatch, tmp_path,
                                                            capsys):

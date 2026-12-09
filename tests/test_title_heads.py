@@ -1,10 +1,4 @@
-"""A running head that is the book's own title, labelled a heading.
-
-Paul Robeson prints its title as the verso head of its notes and index, and the
-layout called it a heading on fifteen of those pages; the reading order set it
-inside the page's text, where the rules that look at a page's first line could
-not see it.
-"""
+"""A running head that is the book's own title, labelled a heading."""
 from codicology.furniture import strip_title_heads
 from codicology.model import Block, Page
 
@@ -14,7 +8,7 @@ def _page(i, blocks, furniture=()):
 
 
 def _head(text, y=(0.04, 0.059), label="SectionHeader"):
-    # as wide as Paul Robeson's verso head is set: 0.144 of the page
+    # as wide as a verso head is set: 0.144 of the page
     return Block("heading", f"<h2>{text}</h2>", label=label, box=(0.41, y[0], 0.554, y[1]))
 
 
@@ -63,7 +57,6 @@ def test_a_page_that_is_only_the_title_keeps_it():
 
 
 def test_an_edition_line_after_the_title_is_the_same_head():
-    """Where There Is No Doctor's head reads "Where There Is No Doctor 2010"."""
     pages = [_page(0, [_text("a")], [_furn("Where There Is No Doctor 2010")]),
              _page(1, [_text("b")], [_furn("Where There Is No Doctor 2010")]),
              _page(2, [_head("Where There Is No Doctor 2010", y=(0.02, 0.04)), _text("Dear Village Health Worker")])]
@@ -72,8 +65,6 @@ def test_an_edition_line_after_the_title_is_the_same_head():
 
 
 def test_a_title_page_keeps_its_title():
-    """Reconstruction: The Battle for Democracy, its title page: the title in
-    large type at the top, the subtitle and a picture under it."""
     from codicology.furniture import strip_title_heads
     from codicology.model import Block, Page
     title = Page(0, "p0", [Block("heading", "<h1>RECONSTRUCTION</h1>", "SectionHeader",

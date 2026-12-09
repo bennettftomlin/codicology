@@ -1,11 +1,4 @@
-"""How many pages are read at once is one number, not two.
-
-The batch the pipeline sends and the slots the inference server holds must
-move together: a slot with no page in it is only memory, and a page with
-no slot waits. The measured knee on an M1 Pro is 4 — nine percent per page
-up to it, nothing past it — but that is a fact about one machine, which is
-why the number is reachable from the command line.
-"""
+"""How many pages are read at once is one number: the pipeline batch and the server slots move together."""
 import os
 
 import pytest

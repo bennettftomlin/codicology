@@ -1,19 +1,6 @@
-"""Same-page footnotes and tables' notes (notes.link_footnotes and the passes
-it runs: _table_notes, _table_notes_overleaf, _scattered_feet,
-_carried_over_tail, _foot_block_without_a_rule, _bare_feet_without_a_rule,
-_answered_feet), on generated pages.
+"""Same-page footnote and table-note linking (notes.link_footnotes and its passes) on generated pages.
 
-The rule the module states for all of them: a link is made only where the
-page settles the binding; an unlinked marker is the page as printed; a wrong
-link is worse than none. So whatever a generated page looks like:
-
-- linking adds links and nothing else — the words, the markup and each
-  entry's printed dress are as they were;
-- every href a linker writes resolves, and every id is unique in the book;
-- a linked call showing n reaches an entry showing n, and the entry the
-  page meant (the generator records which note each call was set for);
-- a page that parsed still parses; a second run changes nothing;
-- a page with no rule and nothing shaped like a note gets no link.
+A link is made only where the page settles the binding; a wrong link is worse than none.
 """
 from __future__ import annotations
 
@@ -62,8 +49,6 @@ class Book:
             + ("." if finished else "")
 
     def prose(self, n_words: int, inserts: list) -> str:
-        """A paragraph of n_words, plain numbers among them, with each insert
-        (a call) set after a word."""
         words = []
         for _ in range(n_words):
             if self.rnd.random() < 0.08:
@@ -126,11 +111,6 @@ def page_plans(draw, n_pages):
 
 @st.composite
 def foot_books(draw):
-    """A few pages of prose with calls, feet under a rule (or under none),
-    symbols, tables and their notes (under them, overleaf, or under the
-    second half of a table continued overleaf), notes carried over a page,
-    feet set out of place, repeated, lost and shuffled numbers, and plain
-    numbers in the prose."""
     n_pages = draw(st.integers(1, 4))
     plans = draw(page_plans(n_pages))
     book = Book(random.Random(draw(st.integers(0, 2**32 - 1))))
@@ -148,7 +128,6 @@ def foot_books(draw):
         else:
             feet, symbols, rule, tail = (plan["feet"], plan["symbols"],
                                          plan["rule"], plan["tail"])
-        # calls to the page's feet: lost, once, or twice
         inserts = []
         for n in feet:
             for _ in range(rnd.choice([0, 1, 1, 1, 1, 1, 2])):
@@ -174,7 +153,6 @@ def foot_books(draw):
                          + ".</p><p>2. Second, the mills.</p>")
         for s in scattered:
             paras.insert(rnd.randrange(len(paras) + 1), s)
-        # a table and its notes
         table_html = ""
         next_head = []
         if table_mode:
@@ -194,7 +172,6 @@ def foot_books(draw):
             notes = [_entry(book, ("table", i, n), str(n), "sup")
                      for n in range(1, m + 1)]
             if rnd.random() < 0.2:
-                # the reading lost the table's last notes, or all of them
                 notes = notes[:rnd.randint(0, len(notes) - 1)]
             if table_mode == "same":
                 table_html += "".join(notes)
@@ -210,12 +187,11 @@ def foot_books(draw):
                     next_head = ([f"<p>Table {i + 1} (continued)</p>"
                                   "<table><tr><td>total</td><td>99</td></tr></table>"]
                                  + next_head)
-        # the feet
         dress = plan["dress"]
         entries = []
         for n in feet:
             if rnd.random() < 0.1:
-                continue                                  # lost entry
+                continue
             d = rnd.choice(["sup", "dot", "bare", "paren"]) if dress == "mixed" else dress
             entries.append(_entry(book, ("foot", i, n), str(n), d))
             if rnd.random() < 0.05:
@@ -226,7 +202,6 @@ def foot_books(draw):
             entries.insert(rnd.randrange(len(entries) + 1),
                            _entry(book, ("foot", i, s), s, "sup"))
         if entries and plan["unfinished"]:
-            # the page's last note runs over: its words stop mid-sentence
             entries[-1] = entries[-1].replace(".</p>", "</p>").replace(".</li>", "</li>")
         if dress == "li":
             lis = [e for e in entries if e.startswith("<li>")]
@@ -288,14 +263,7 @@ def test_a_linked_call_reaches_the_note_it_was_set_for(case):
 
 
 def _table_call_taken_by_a_foot(want, got, call_page, target_page):
-    """A table's call bound by the page-scoped passes (the numbered pass and
-    _scattered_feet) to a paragraph on its own page that opens with the same
-    raised number: the page's foot whose prose call was lost, or another
-    table's note carried to the head of the page. Those passes do not keep
-    a table's calls to the table's scope; see
-    test_a_table_s_call_is_not_taken_by_the_note_of_another_table in
-    test_linker_findings.py.
-    Tolerated here so the property keeps looking for other wrong links."""
+    """A table's call bound by a page-scoped pass to a same-page paragraph opening with the same raised number; tolerated, see test_linker_findings.py."""
     return (want is not None and want[0] == "table"
             and call_page == target_page)
 
@@ -311,8 +279,7 @@ def test_pages_still_parse(case):
 
 @given(foot_books())
 def test_a_second_run_breaks_nothing(case):
-    """Not quite idempotent (see test_a_second_run_links_nothing_new), but a
-    second run over linked pages must still leave a sound book."""
+    """Not quite idempotent (see test_a_second_run_links_nothing_new), but still sound."""
     pages, book, fl, an = case
     once, _ = _link(pages, fl, an)
     twice, _ = _link(once, fl, an)
@@ -326,8 +293,6 @@ def test_a_second_run_breaks_nothing(case):
 
 @st.composite
 def plain_pages(draw):
-    """Prose only: raised figures and plain numbers, no rule, no paragraph
-    shaped like a note."""
     book = Book(random.Random(draw(st.integers(0, 2**32 - 1))))
     pages = []
     for _ in range(draw(st.integers(1, 3))):
@@ -351,11 +316,6 @@ def test_a_page_with_nothing_shaped_like_a_note_gets_no_link(pages, allow_number
 
 @st.composite
 def table_then_the_next_page_s_own_foot(draw):
-    """A page that ends with a table whose notes the reading lost, and a
-    next page that opens with a paragraph led by a raised number — its own
-    foot set out of place, called from its own prose. The overleaf pass
-    must not take that foot for the table's ("raised nowhere else on
-    either page")."""
     book = Book(random.Random(draw(st.integers(0, 2**32 - 1))))
     m = draw(st.integers(1, 3))
     cells = [book.call(("table", 0, n), str(n)) for n in range(1, m + 1)]
@@ -381,11 +341,6 @@ def test_a_page_s_own_foot_is_not_a_table_s_note_overleaf(case):
 
 @st.composite
 def table_straight_above_the_feet(draw):
-    """A table whose own notes the reading lost, set straight above the
-    page's feet (no rule between), each foot called from the prose as well
-    as, by the same number, from the table. A note the page raises outside
-    the table is not the table's ("a number met as a bare superscript
-    anywhere else on the page is left alone")."""
     book = Book(random.Random(draw(st.integers(0, 2**32 - 1))))
     m = draw(st.integers(1, 3))
     cells = [book.call(("table", 0, n), str(n)) for n in range(1, m + 1)]

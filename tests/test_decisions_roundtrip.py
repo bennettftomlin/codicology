@@ -1,13 +1,4 @@
-"""The decisions loop, round-tripped: what a reviewer stages must land.
-
-The review found the loop's seams (B1, I2, I1, I3, T4 in the 2026-08-18
-ledger); this net encodes each as a strict xfail so the suite stays green
-today and phase 2 of the fix plan is FORCED to flip the markers — a
-strict xfail that starts passing fails the suite until its marker is
-removed. Cases that already hold are pinned green alongside, so the
-working half of the contract cannot regress while the broken half is
-being fixed.
-"""
+"""The decisions loop, round-tripped: what a reviewer stages must land. Known-broken cases are strict xfails."""
 import json
 
 import pytest
@@ -38,8 +29,6 @@ def _row(page, occ, old, new):
             "source": "human", "rung": "human"}
 
 
-# ── the working half, pinned ─────────────────────────────────────────────
-
 def test_plain_word_lands_through_both_consumers(vtb, tmp_path):
     dec = _decisions(tmp_path, [_row(0, 0, "beligerents", "belligerents")])
     bodies = ["<p>the beligerents met</p>"]
@@ -53,16 +42,12 @@ def test_plain_word_lands_through_both_consumers(vtb, tmp_path):
 
 
 def test_apostrophe_decision_survives_the_rebuild_path(vtb, tmp_path):
-    """adjudicate records straight apostrophes; a --typography book carries
-    curly ones. The rebuild consumer's variant retry bridges that today."""
     dec = _decisions(tmp_path, [_row(0, 0, "don't", "won't")])
     bodies = ["<p>they don’t know</p>"]
     st = pl.apply_reviewer_decisions(bodies, dec)
     assert st["applied"] == 1
     assert "won't" in bodies[0]
 
-
-# ── the formerly broken half, fixed in phase 2 and held green ───────────
 
 def test_apostrophe_decision_survives_codicology_apply(vtb, tmp_path):
     dec = _decisions(tmp_path, [_row(0, 0, "don't", "won't")])
@@ -72,8 +57,6 @@ def test_apostrophe_decision_survives_codicology_apply(vtb, tmp_path):
 
 
 def test_pageturn_joined_word_survives_the_rebuild(vtb, tmp_path):
-    """The reviewer read 'Russia' whole (the joiner shipped it that way);
-    the rebuild must reproduce the join before decisions replay."""
     dec = _decisions(tmp_path, [_row(0, 0, "Russia", "RUSSIA")])
     bodies = ["<p>he fled to Rus-</p>", "<p>sia at last</p>"]
     # build_epub's order since the B1 fix: join first, decisions second
@@ -84,9 +67,6 @@ def test_pageturn_joined_word_survives_the_rebuild(vtb, tmp_path):
 
 
 def test_case_variant_pair_lands_on_its_own_words(vtb, tmp_path):
-    """Two disputes fold to one token; each is addressed among the page's
-    instances of its own LITERAL word, and apply must land each there —
-    with an undisputed 'the' left standing after them."""
     from codicology import adjudicate as adj
     toks = adj.tokens("The cat. the dog. the end")
     rows = [{"page": 0, "surya": "The", "tesseract": "Thc",
@@ -119,8 +99,6 @@ def test_string_page_numbers_are_coerced_not_silently_staled(vtb, tmp_path):
 
 
 def test_renumbered_build_refuses_the_whole_decisions_file(vtb, tmp_path):
-    """Recorded against a 5-page build, replayed onto 4 pages: every
-    decision must be refused loudly, not applied coincidentally."""
     dec = _decisions(tmp_path, [_row(1, 0, "word", "world")],
                      page_files=5)
     bodies = ["<p>x</p>", "<p>a word here</p>", "<p>y</p>", "<p>z</p>"]

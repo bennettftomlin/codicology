@@ -1,17 +1,4 @@
-"""A list must not draw a marker the item has already printed.
-
-The recogniser hands back a real <ol> whose items still carry the number the
-page showed — "<li>1. Suppose the multiplier…" — so the reader adds its own
-and the item reads "1. 1. Suppose". Principles of Economics shipped 813 of
-those and 450 doubled bullets. The recogniser already writes
-list-style-type: none on some lists, which is exactly why other books came
-out clean; it is simply not consistent about it.
-
-What is suppressed is the marker the READER would draw. The one in the text
-is what the page printed and it stays — a list may begin at five, or number
-by citation rather than position, and stripping it would delete something
-the book actually says.
-"""
+"""A list must not draw a marker the item has already printed; the printed number stays."""
 
 
 def test_a_self_numbering_list_stops_drawing_its_own(vtb):
@@ -46,8 +33,6 @@ def test_a_list_the_recogniser_already_styled_is_untouched(vtb):
 
 
 def test_one_item_opening_with_a_number_is_not_enough(vtb):
-    """A single item beginning "1980 the treaty was signed" — or one genuine
-    numbered reference among prose items — must not restyle the list."""
     bodies = ["<ol><li>3. A numbered citation.</li>"
               "<li>Ordinary prose item.</li>"
               "<li>Another ordinary item.</li>"
@@ -77,8 +62,6 @@ def test_an_existing_style_attribute_survives(vtb):
 
 
 def test_nested_lists_are_handled_separately(vtb):
-    """The inner list marks itself, the outer does not; only the inner is
-    restyled, and the outer's structure survives intact."""
     bodies = ["<ul><li>Plain outer item"
               "<ul><li>• inner one</li><li>• inner two</li></ul>"
               "</li><li>Another plain outer</li></ul>"]
@@ -90,7 +73,7 @@ def test_nested_lists_are_handled_separately(vtb):
 
 def test_an_unclosed_list_does_not_break_the_pass(vtb):
     bodies = ["<ol><li>1. First.</li><li>2. Second.</li>"]
-    vtb.normalize_list_markers(bodies)          # must not raise
+    vtb.normalize_list_markers(bodies)
     assert "1. First." in bodies[0]
 
 
@@ -105,10 +88,6 @@ def test_lists_across_many_pages_are_each_judged_on_their_own(vtb):
 
 
 def test_a_stray_bullet_on_one_item_is_removed(vtb):
-    """The shape that actually shipped: the recogniser caught the glyph on
-    the first item and missed it on the rest, so that item alone rendered
-    "• •". Suppressing the list's markers would strip the other three of
-    theirs, so the stray goes instead."""
     bodies = ["<ul><li>• Economics is a social science.</li>"
               "<li> Scarcity implies we must give up one alternative.</li>"
               "<li> A good that is not scarce is a free good.</li>"
@@ -120,8 +99,6 @@ def test_a_stray_bullet_on_one_item_is_removed(vtb):
 
 
 def test_a_stray_number_is_left_alone(vtb):
-    """A lone number may mean something a bullet cannot — a numbered item
-    among unnumbered ones — so it is reported by the sweep, never removed."""
     bodies = ["<ol><li>3. A numbered citation.</li>"
               "<li>Ordinary item.</li><li>Another ordinary item.</li>"
               "<li>And a fourth.</li></ol>"]

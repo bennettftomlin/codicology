@@ -1,12 +1,4 @@
-"""The review sheet — where the dispute record meets the human eye.
-
-The facts these tests pin down: ranking is by likelihood the shipped word
-is wrong, so the ladder's singleton catches outrank abstains and systematic
-repeats sink into collapsed groups; every row — including confirmed ones —
-carries a free-text field because the reader's own insight outranks every
-rung; and the sheet is a single self-contained file that phones home to
-nothing.
-"""
+"""The review sheet: ranked by likelihood the shipped word is wrong, a free-text field on every row, one self-contained file."""
 import json
 
 from codicology import review
@@ -123,8 +115,6 @@ def test_fingerprint_is_stable_across_renders(vtb):
 
 
 def test_repeated_abstains_sink_as_convention(vtb):
-    """The apparatus guard turns ff/f into abstains by the dozen; identical
-    abstains are convention, not eighty-six separate coin-flips."""
     rows = [_d(p, "ff", "f") for p in range(6)]
     rows.append(_d(50, "property", "properly"))
     tiers = review.build_tiers(rows)
@@ -163,7 +153,6 @@ def test_apply_lands_at_the_recorded_occurrence(vtb, tmp_path):
 
 
 def test_apply_never_touches_tags(vtb, tmp_path):
-    """A correction to the word 'i' must not rewrite <i> markup."""
     epub = _epub(tmp_path, {1: "<p><i>emphasis</i> i said</p>"})
     dec = _decisions(tmp_path, [{"page": 1, "occurrence": 0, "old": "i",
                                  "new": "I", "source": "human",
@@ -187,7 +176,6 @@ def test_stale_decisions_are_reported_never_guessed(vtb, tmp_path):
 
 
 def test_apply_preserves_the_epub_contract(vtb, tmp_path):
-    """mimetype stays the first entry and stored; a backup is kept."""
     import os, zipfile
     epub = _epub(tmp_path, {1: "<p>word</p>"})
     dec = _decisions(tmp_path, [{"page": 1, "occurrence": 0, "old": "word",
@@ -233,8 +221,6 @@ def test_rebuild_reapply_reports_stale_sites(vtb, tmp_path):
 
 
 def test_rebuild_reapply_tolerates_quote_shape(vtb, tmp_path):
-    """The reviewer read a typography-restored book; a rebuild's text may
-    carry the other quote shape. Both variants are tried before stale."""
     dec = _decisions(tmp_path, [{"page": 0, "occurrence": 0,
                                  "old": "don't", "new": "won't",
                                  "source": "human", "rung": "human"}])
@@ -275,8 +261,6 @@ def test_apply_reaches_words_stored_as_entities(vtb, tmp_path):
 
 
 def test_delete_run_removes_words_and_only_words(vtb):
-    """A staged deletion removes the run from text nodes, tags untouched,
-    neighbouring prose intact."""
     from codicology.review import apply_one_decision
     x = ("<p>The morning was cold. Invented words nobody witnessed. "
          "The evening was warm.</p>")
@@ -287,9 +271,6 @@ def test_delete_run_removes_words_and_only_words(vtb):
 
 
 def test_delete_run_spans_blocks_and_drops_the_emptied_ones(vtb):
-    """A diagram legend is one <li> per line; the reviewer's run covers
-    them all. Text goes, tags stay, blocks left empty are dropped, the
-    prose around it is untouched."""
     from codicology.review import apply_one_decision
     x = ("<p>Real prose before.</p><ol><li>AA twin hulls</li>"
          "<li>G main windlass chain</li><li>R gallows frame</li></ol>"
@@ -310,7 +291,6 @@ def test_delete_run_partial_inside_a_block_keeps_the_rest(vtb):
 
 
 def test_delete_run_out_of_order_reports_stale(vtb):
-    """Words present but not in the run's order are somebody else's text."""
     from codicology.review import apply_one_decision
     x = "<p>chain windlass main</p>"
     got = apply_one_decision(x, {"kind": "delete_run",
@@ -319,10 +299,6 @@ def test_delete_run_out_of_order_reports_stale(vtb):
 
 
 def test_deletions_run_before_swaps(vtb, tmp_path, capsys):
-    """Both kinds were recorded against the same shipped text, and a swap
-    mutates the characters a deletion must match — swap-first leaves the
-    condemned run alive. Deletion first; the swap inside it goes stale,
-    truthfully: its site is gone, and gone was the point."""
     import json
     from codicology.pipeline import apply_reviewer_decisions
     bodies = ["<p>Real prose here. Fake sentence with a tpyo inside it. "
@@ -342,8 +318,6 @@ def test_deletions_run_before_swaps(vtb, tmp_path, capsys):
 
 
 def test_decision_rounds_accept_one_path_or_several(vtb):
-    """The plugin passes one path; the CLI may repeat the flag per review
-    round. Order is the history and must survive."""
     from codicology.pipeline import _decision_rounds
     assert _decision_rounds(None) == []
     assert _decision_rounds("a.json") == ["a.json"]
@@ -352,8 +326,6 @@ def test_decision_rounds_accept_one_path_or_several(vtb):
 
 
 def test_delete_run_tolerates_the_punctuation_tokens_dropped(vtb):
-    """Runs are recorded as tokens; the body keeps its colons and the
-    periods in U.S. — the legend must still go."""
     from codicology.review import apply_one_decision
     x = ("<p>Caption stays.</p><ol><li>AA’: twin hulls</li>"
          "<li>G: main windlass chain</li></ol><p>MAP: U.S. GEOGRAPHIC OFFICE</p>")
@@ -376,8 +348,6 @@ def test_delete_run_steps_over_the_numbers_the_tokens_dropped(vtb):
     assert got is not None and "SHREVE" not in got and "Caption." in got
 
 
-# ── the surya-only rows frame each run in the sentence the book prints ──────
-
 _P104 = ("year on the 9-foot project as they had spent altogether on the "
          "4½-foot channel. \n     Another significant difference between "
          "this and previous projects was the coordinated planning it "
@@ -388,9 +358,6 @@ _P104 = ("year on the 9-foot project as they had spent altogether on the "
 
 
 def test_run_context_frames_the_run_in_its_own_sentence(vtb):
-    """Bare, 'never developed a comprehensive' reads as invention and a
-    reviewer deleted it; in its sentence it is plainly prose. The frame
-    starts at the sentence's start and stops at its end."""
     from codicology.review import run_context
     before, hit, after = run_context(_P104, "never developed a comprehensive")
     assert before == "The 4½-foot channel project "
@@ -412,8 +379,6 @@ def test_run_context_ellipsis_only_where_the_sentence_runs_on(vtb):
 
 
 def test_run_context_steps_over_the_punctuation_the_tokens_dropped(vtb):
-    """Runs are tokens; the body keeps 'No. 913,' between them and the
-    marked span must be the body's own characters."""
     from codicology.review import run_context
     text = ("Fig. 3 shows it. SHREVE'S SNAG BOAT, PATENT No. 913, "
             "SEPTEMBER 12, 1838, was granted. The rest follows.")
@@ -424,8 +389,6 @@ def test_run_context_steps_over_the_punctuation_the_tokens_dropped(vtb):
 
 
 def test_run_context_matches_through_curly_quotes_and_hyphenation(vtb):
-    """The run was recorded from the tokenizer's fold — straight quotes,
-    line-break hyphens joined — while the page keeps its typography."""
     from codicology.review import run_context
     text = "He said the district’s com-\nprehensive plan was never adopted."
     got = run_context(text, "district's comprehensive plan")
@@ -455,7 +418,6 @@ def test_sheet_shows_the_run_marked_inside_its_sentence(vtb, tmp_path):
     sheet = review.render_sheet(_so_report(epub))
     assert ("<span class='ctx'>The 4½-foot channel project <mark>never "
             "developed a comprehensive</mark> plan.</span>") in sheet
-    # the deletion still targets the run's own words, not the frame
     assert "data-old='never developed a comprehensive'" in sheet
 
 
@@ -472,16 +434,12 @@ def test_sheet_falls_back_to_the_bare_run_without_the_epub(vtb, tmp_path):
 
 
 def test_sheet_finds_the_epub_beside_the_report(vtb, tmp_path):
-    """Reports record the book's path relative to where the build ran;
-    the sheet is rendered from wherever the report sits."""
     _epub(tmp_path, {104: f"<p>{_P104}</p>"})
     report = _so_report("book.epub")
     report["_base_dir"] = str(tmp_path)
     sheet = review.render_sheet(report)
     assert "<mark>never developed a comprehensive</mark>" in sheet
 
-
-# ── the second reader's part in a row ────────────────────────────────────────
 
 def test_a_row_the_second_reader_left_open_says_which_rule_had_spoken(vtb):
     tiers = review.build_tiers([dict(

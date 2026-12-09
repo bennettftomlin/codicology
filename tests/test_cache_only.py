@@ -1,16 +1,4 @@
-"""A rebuild that reads nothing, and a record of what built a book.
-
-Every fix means rebuilding books from their caches. Such a build used to
-start the recognition server whether or not a page needed reading, and
-would read a page its cache lacked without saying so, differently each
-time: one page of one manual came out three ways in three builds. With
---cache-only a build reads nothing, and stops before it starts if the
-cache cannot give it every page.
-
-What built a book was nowhere but in the book: which passes it had were
-read off its markup. The command now keeps its log and a record beside the
-cache, and the book carries a line in its package.
-"""
+"""A rebuild that reads nothing (--cache-only), and a record of what built a book."""
 import json
 import sys
 import types
@@ -61,8 +49,6 @@ def _build(tmp_path, reader, cache, n=2):
 def cache_only(monkeypatch):
     monkeypatch.setattr(switches, "CACHE_ONLY", True)
 
-
-# ── --cache-only ─────────────────────────────────────────────────────────────
 
 def test_a_build_from_a_full_cache_reads_nothing(tmp_path, monkeypatch, capsys):
     cache = tmp_path / "book.ocr.gz"
@@ -124,8 +110,6 @@ def test_surya_missing_is_still_said_at_once(monkeypatch):
         vtb.SuryaBackend(["en"])
 
 
-# ── the record ───────────────────────────────────────────────────────────────
-
 def _convert(tmp_path, monkeypatch, *flags, fail=None):
     """The command, with the build itself stood in for."""
     (tmp_path / "scans").mkdir(exist_ok=True)
@@ -148,7 +132,7 @@ def _convert(tmp_path, monkeypatch, *flags, fail=None):
 def test_a_build_leaves_its_log_and_a_record_beside_the_cache(tmp_path, monkeypatch, capsys):
     out, log, record = _convert(tmp_path, monkeypatch, "--link-notes", "--check-folios")
     said = capsys.readouterr().out
-    assert "read 2 pages" in said                    # still said where it was said
+    assert "read 2 pages" in said
     kept = log.read_text()
     assert kept.startswith("codicology ") and "read 2 pages" in kept and "Bound 2 page(s)" in kept
     assert "--link-notes" in kept.splitlines()[2]
@@ -167,7 +151,7 @@ def test_the_book_says_what_built_it(tmp_path, monkeypatch):
         opf = z.read("EPUB/content.opf").decode()
     r = json.loads(record.read_text())
     assert f'<meta name="codicology:build" content="{r["codicology"]}; --typography"/>' in opf
-    assert binding.is_bound(zipfile.ZipFile(out).namelist())       # and binding kept the line
+    assert binding.is_bound(zipfile.ZipFile(out).namelist())
 
 
 def test_a_build_that_stops_keeps_its_log_and_writes_no_record(tmp_path, monkeypatch, capsys):
@@ -179,7 +163,7 @@ def test_a_build_that_stops_keeps_its_log_and_writes_no_record(tmp_path, monkeyp
 
 
 def test_cache_only_is_a_switch_of_the_command_and_wants_a_cache(tmp_path, monkeypatch, capsys):
-    _convert(tmp_path, monkeypatch)                  # which reads the pages into the cache
+    _convert(tmp_path, monkeypatch)
     out, log, record = _convert(tmp_path, monkeypatch, "--cache-only")
     assert "every page has a reading in the cache" in log.read_text()
     assert json.loads(record.read_text())["cache_only"] is True

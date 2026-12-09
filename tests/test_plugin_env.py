@@ -1,9 +1,4 @@
-"""The one piece of the Calibre plugin that can be run outside Calibre.
-
-The plugin imports calibre's own modules, so its code cannot be loaded by
-this suite as it stands. env.py needs only two of them, and both are easy
-to stand in for; what it does with the codicology executable is real.
-"""
+"""The one piece of the Calibre plugin that can be run outside Calibre (env.py), with calibre's modules stood in for."""
 import importlib.util
 import json
 import os

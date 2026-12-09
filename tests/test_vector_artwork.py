@@ -1,11 +1,4 @@
-"""Drawings made of ink rather than pixels.
-
-When a diagram is DRAWN — path objects, no bitmap anywhere — a layout pass
-that reads the region as text leaves nothing for image-based recovery to
-find. One urban-operations figure of 1,048 paths left only its caption.
-The paths say where the drawing is; rendering that region from the vector
-source is the best copy that can exist.
-"""
+"""Drawings made of paths rather than pixels, recovered by rendering their region from the vector source."""
 import json
 import os
 import pytest
@@ -25,8 +18,6 @@ def _slice(tmp_path, page_no):
 
 @pytest.mark.skipif(not os.path.exists(FM306), reason="source absent")
 def test_a_drawn_diagram_the_layout_called_text_is_recovered(vtb, tmp_path):
-    """FM 3-06 p24: Figure 2-2, a 3D battlefield diagram of 1,048 paths.
-    The build shipped its caption and none of it."""
     p = _slice(tmp_path, 24)
     d = tmp_path / "pages"; d.mkdir()
     pages = vtb.load_pages_from_pdf(p, str(d))
@@ -42,7 +33,6 @@ def test_a_drawn_diagram_the_layout_called_text_is_recovered(vtb, tmp_path):
     assert figs[0].figure.width >= 600
     # the drawing sits between y=0.40 and 0.70 of the page; its box must too
     assert 0.3 <= figs[0].box[1] <= 0.5, figs[0].box
-    # caption and prose survive, in order, figure before them
     assert [it.html for it in out if it.html] == [caption.html, prose.html]
     assert out.index(figs[0]) < out.index(caption)
 
@@ -85,11 +75,6 @@ def test_no_sidecar_or_facsimile_is_untouched(vtb, tmp_path):
     "/Users/Bennett1/claude_knowledge/assets/books/FM-3-25-150-Combatives.pdf"),
     reason="source absent")
 def test_a_frame_drawn_around_prose_does_not_swallow_the_prose(vtb, tmp_path):
-    """
-    Combatives p27: a chapter opener whose 278 words sit inside a drawn
-    border. The cluster rule read the border as a diagram and its contents
-    as labels, shipping the page with two words. Prose is not a label.
-    """
     src = pdfium.PdfDocument(
         "/Users/Bennett1/claude_knowledge/assets/books/FM-3-25-150-Combatives.pdf")
     one = pdfium.PdfDocument.new()
@@ -105,14 +90,7 @@ def test_a_frame_drawn_around_prose_does_not_swallow_the_prose(vtb, tmp_path):
     assert prose in out, "the paragraph must survive"
 
 
-# ── a table's rules are the table's ──────────────────────────────────────────
-
 def test_a_tables_rules_and_its_trim_are_not_a_drawing(vtb, tmp_path):
-    """Principles of Microeconomics p. 205. A heading on a banner, a line of
-    prose on a tint and a ruled table beneath: the paths touch, so they
-    grouped as one drawing five times the size of the table, too large to
-    be taken for it. The drawing went in as a picture of all three, and the
-    heading and the table's one row went with it as its labels."""
     from test_doubled_boxes import _problem_blocks, _problem_page
     page = _problem_page(tmp_path)
     heading, asks, table, _ = _problem_blocks()
@@ -155,9 +133,6 @@ def _table_beside_a_drawing(tmp_path, gap):
 
 @pytest.mark.parametrize("gap", [60, 4])
 def test_a_drawing_beside_a_table_is_still_a_drawing(vtb, tmp_path, gap):
-    """Set apart from the table it was always found. Set against it, the two
-    grouped as one, which overlapped the table enough to be taken for the
-    table, and the drawing was left out with the rules."""
     from test_doubled_boxes import _problem_blocks
     page, fan = _table_beside_a_drawing(tmp_path, gap)
     table = _problem_blocks()[2]

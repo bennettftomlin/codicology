@@ -1,12 +1,4 @@
-"""Pictures the layout declined to call pictures.
-
-Surya sometimes returns a block whose whole content is an <img> with no
-source — it has seen artwork and labelled the region text. The caption
-survives and the artwork does not, so the book shows "Figure 6.19" with
-nothing under it. The block's own box says where the picture is, so it can
-be cut from the page afterwards, which also means caches already written can
-be repaired without re-reading a single page.
-"""
+"""Pictures the layout declined to call pictures: an <img> block with no source, cut from the page by its own box."""
 from PIL import Image, ImageDraw
 
 
@@ -30,16 +22,14 @@ def test_a_placeholder_block_becomes_the_picture_it_marks(vtb, tmp_path):
     ]
     out = vtb.recover_placeholder_figures(items, p)
     assert len(out) == 2
-    assert out[0].html == "<p>Figure 6.19</p>"           # caption untouched
+    assert out[0].html == "<p>Figure 6.19</p>"
     assert out[1].figure is not None, "the picture was not recovered"
     assert out[1].html == ""
-    # it cut the region the block claimed, not the whole page
     assert 650 <= out[1].figure.width <= 720, out[1].figure.size
     assert 180 <= out[1].figure.height <= 220, out[1].figure.size
 
 
 def test_a_placeholder_among_real_words_only_loses_the_broken_tag(vtb, tmp_path):
-    """An empty <img> renders as a broken image in every reader."""
     p = _page(tmp_path)
     items = [vtb.PageItem(html="<p>See <img/> the table above.</p>",
                           box=(0.1, 0.3, 0.9, 0.4))]

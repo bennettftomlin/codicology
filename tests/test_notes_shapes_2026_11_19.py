@@ -1,13 +1,4 @@
-"""Three shapes of note the linkers read past (shelf, 19 November).
-
-Behind the Cold War on China heads each article's notes with its title, and
-every note is a bare web address, "1 https://…": the title head was known
-by the "1" under it only when a word followed. Disturbing Times and
-Anti-Racism Inc. run a note over the page and finish it under the next
-page's rule, where the page before shows no rule to say a note was left
-unfinished; and Disturbing Times prints feet with plain numbers under no
-rule at all.
-"""
+"""Three shapes of note the linkers read past: a bare-address note list under a title head, a note carried over under the next page's rule, and plain-number feet under no rule."""
 from codicology.notes import (_bare_feet_without_a_rule, _HEAD_THEN_FIRST,
                               link_footnotes)
 
@@ -23,8 +14,6 @@ def test_a_title_head_over_a_linked_first_note_opens_a_group():
 
 
 def test_a_note_finished_under_the_rule_links_on_the_layouts_word():
-    """Disturbing Times p30: under the rule, the end of note 2 and then
-    notes 3 and 4; the page before set its feet as a list, with no rule."""
     before = "<p>Prose.</p><ol><li>1 My thanks go out to</li><li>2 See “In memoriam</li></ol>"
     body = (PROSE + "polymath.<sup>3</sup> Latin.<sup>4</sup></p><hr/>"
             "<p>(1943–2004),” <i>BASP</i> 41 (2004): 13–37.</p>"
@@ -37,7 +26,6 @@ def test_a_note_finished_under_the_rule_links_on_the_layouts_word():
 
 
 def test_plainly_numbered_feet_under_no_rule_link():
-    """Disturbing Times p83: notes 20 to 23, "20 Kurt W. Weitzmann…"."""
     body = (PROSE + "define.<sup>20</sup> Arabic.<sup>21</sup> studies.<sup>22</sup></p>"
             "<p>20 Kurt W. Weitzmann was one of the earliest.</p>"
             "<p>21 Grzegorz Ochała, “Multilingualism.”</p>"

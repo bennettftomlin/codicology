@@ -1,5 +1,4 @@
-"""A table's notes carried to the next page, and feet the page answers one
-for one (The Modern Corporation and Private Property)."""
+"""A table's notes carried to the next page, and feet the page answers one for one."""
 from codicology.notes import _answered_feet, _table_notes_overleaf, link_footnotes
 
 
@@ -8,8 +7,6 @@ def _table(rows):
 
 
 def test_notes_carried_to_the_head_of_the_next_page_link_to_the_table():
-    """Table VII: its note 1 under it at the foot of the page, notes 2 and 3
-    opening the next."""
     first = ("<p>TABLE VII: Stockholders</p>"
              + _table([("1901", "8,300 <sup>1</sup>"), ("1910", "9,100 <sup>2</sup>"),
                        ("1929", "40,153 <sup>3</sup>")])

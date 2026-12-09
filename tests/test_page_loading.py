@@ -10,12 +10,6 @@ SHADOW = "/Users/Bennett1/claude_knowledge/assets/books/Shadow Libraries - Joe K
 
 @pytest.mark.skipif(not os.path.exists(SHADOW), reason="source book absent")
 def test_a_wide_chart_on_a_text_page_is_not_taken_as_the_page(vtb, tmp_path):
-    """
-    Shadow Libraries p259 holds one 4068x1457 chart beside 1,395 characters
-    of vector prose. Extracting the chart as "the page" fed a textless image
-    to the recogniser, which invented a table from it — four separate times.
-    A page facsimile must be page-shaped; a chart is not.
-    """
     src = pdfium.PdfDocument(SHADOW)
     one = pdfium.PdfDocument.new()
     one.import_pages(src, [259])
@@ -28,7 +22,6 @@ def test_a_wide_chart_on_a_text_page_is_not_taken_as_the_page(vtb, tmp_path):
         w, h = im.size
     assert 0.7 <= (w / h) / (504 / 648) <= 1.3, \
         f"got {w}x{h}: the chart was extracted as the page again"
-    # and the page text rode along as the witness sidecar
     assert os.path.exists(pages[0] + ".layer.txt")
 
 
@@ -38,13 +31,6 @@ DEMOCRACY = ("/Users/Bennett1/claude_knowledge/assets/books/"
 
 @pytest.mark.skipif(not os.path.exists(DEMOCRACY), reason="source book absent")
 def test_a_photo_with_a_caption_beside_it_is_not_taken_as_the_page(vtb, tmp_path):
-    """
-    Democracy in Brief sets a photograph over about 0.87 of each plate page
-    with the caption below it. Extracting the photograph as "the page" left
-    the caption unread on all eight plates — the same loss as Shadow
-    Libraries' chart, at a coverage the aspect guard could not catch.
-    A facsimile IS the page and measures 1.00.
-    """
     src = pdfium.PdfDocument(DEMOCRACY)
     one = pdfium.PdfDocument.new()
     one.import_pages(src, [1])
@@ -53,8 +39,6 @@ def test_a_photo_with_a_caption_beside_it_is_not_taken_as_the_page(vtb, tmp_path
     pages_dir = tmp_path / "pages"
     pages_dir.mkdir()
     pages = vtb.load_pages_from_pdf(slice_path, str(pages_dir))
-    # rendered whole: the page keeps its own proportions and gains the
-    # born-digital marker, so its caption text is available
     with Image.open(pages[0]) as im:
         w, h = im.size
     assert 0.9 <= (w / h) / (306 / 396) <= 1.1, f"got {w}x{h}"
@@ -65,13 +49,6 @@ def test_a_photo_with_a_caption_beside_it_is_not_taken_as_the_page(vtb, tmp_path
 
 @pytest.mark.skipif(not os.path.exists(SHADOW), reason="source book absent")
 def test_every_rendered_page_is_stored_losslessly(vtb, tmp_path):
-    """
-    The raster is what the recogniser reads and what a figure falls back to
-    when it cannot be taken from the PDF, so loss here is permanent — and it
-    would land hardest on photographic plates, which is exactly where a
-    size-based choice would have picked JPEG. Prose and plates alike are
-    kept lossless; the extra bytes live in a directory the run deletes.
-    """
     dem = ("/Users/Bennett1/claude_knowledge/assets/books/"
            "Democracy-in-Brief_In-Brief-Series_English_Lo-Res.pdf")
     cases = [(SHADOW, 20, "prose")]
@@ -101,13 +78,6 @@ ASSETS = "/Users/Bennett1/claude_knowledge/assets/books"
 
 @pytest.mark.parametrize("name,fn", sorted(SCANS.items()))
 def test_a_scan_layer_is_never_treated_as_the_publishers_text(vtb, tmp_path, name, fn):
-    """
-    A library scan carries somebody else's OCR, and treating it as
-    authoritative substitutes a worse reading for ours — sixty words of one
-    book, plus two blank endpapers filled with OCR of an embossed seal.
-    A scan has a picture of the whole page behind its text; that is the tell,
-    not whether the page happened to be rendered.
-    """
     src = f"{ASSETS}/{fn}"
     if not os.path.exists(src):
         pytest.skip("source absent")
@@ -123,8 +93,6 @@ def test_a_scan_layer_is_never_treated_as_the_publishers_text(vtb, tmp_path, nam
 
 @pytest.mark.parametrize("name,fn", sorted(BORN_DIGITAL.items()))
 def test_a_born_digital_page_keeps_its_authority(vtb, tmp_path, name, fn):
-    """The rule must not overreach: a photographic plate covers at most about
-    nine tenths of its page, and its text is still the publisher's."""
     src = f"{ASSETS}/{fn}"
     if not os.path.exists(src):
         pytest.skip("source absent")
@@ -137,8 +105,6 @@ def test_a_born_digital_page_keeps_its_authority(vtb, tmp_path, name, fn):
     assert os.path.exists(page + ".native"), \
         f"{name}: born-digital text lost its authority"
 
-
-# ---- a scan that does not fill its page --------------------------------
 
 def _png(size, draw):
     import io
@@ -167,9 +133,7 @@ def _plate(img):
 
 
 def make_book(path, pages):
-    """A PDF of `pages`, each a list of ("image", rect, bytes) and
-    ("text", (x, y), words) drawn on a 466x704pt leaf — the size and the
-    margins Google Books gives a scanned octavo."""
+    """A PDF of `pages`: ("image", rect, bytes) and ("text", (x, y), words) on a 466x704pt leaf."""
     pymupdf = pytest.importorskip("pymupdf")
     doc = pymupdf.open()
     for parts in pages:
@@ -206,13 +170,6 @@ def _sidecar(page):
 
 
 def test_a_scan_set_inside_its_margins_is_still_a_scan(vtb, tmp_path):
-    """
-    Google Books crops each page image to the type area and sets it inside
-    the margins, at 0.72 of the leaf. Nothing about that page is typeset,
-    but "a picture of the whole page" it is not, and a history of Lloyd's
-    shipped with the scan of every one of its 438 pages inserted as a figure
-    above that page's text.
-    """
     p = make_book(tmp_path / "scan.pdf", [scan_page() for _ in range(4)])
     d = tmp_path / "pages"; d.mkdir()
     pages = vtb.load_pages_from_pdf(p, str(d))
@@ -224,12 +181,6 @@ def test_a_scan_set_inside_its_margins_is_still_a_scan(vtb, tmp_path):
 
 
 def test_a_layer_inside_a_margin_set_scan_is_not_the_publishers(vtb, tmp_path):
-    """
-    The same shape with a recogniser's text over it: the picture covers
-    under nine tenths of the leaf, so the layer passed for typesetting and
-    Confusion de Confusiones had sixty-three pages of its scanner's reading
-    handed to the reconciler as the author's.
-    """
     p = make_book(tmp_path / "scan.pdf",
                   [scan_page(layer=True) for _ in range(4)])
     d = tmp_path / "pages"; d.mkdir()
@@ -240,8 +191,6 @@ def test_a_layer_inside_a_margin_set_scan_is_not_the_publishers(vtb, tmp_path):
 
 
 def test_one_plate_does_not_make_a_typeset_book_a_scan(vtb, tmp_path):
-    """A frontispiece is a picture and nothing else, in a book that is type
-    from there on. The pages count only where they are most of the book."""
     plate = [("image", (60, 80, 406, 600), _png((346, 520), _plate))]
     p = make_book(tmp_path / "typeset.pdf",
                   [plate] + [typeset_page() for _ in range(4)])
@@ -254,7 +203,6 @@ def test_one_plate_does_not_make_a_typeset_book_a_scan(vtb, tmp_path):
 
 
 def test_a_plate_with_its_caption_is_not_a_picture_of_itself(vtb, tmp_path):
-    """What separates a plate from a scan is the type printed beside it."""
     plate = ("image", (60, 80, 406, 600), _png((346, 520), _plate))
     p = make_book(tmp_path / "three.pdf", [
         [plate, ("text", (60, 630), "PLATE IV. The Royal Exchange in 1810.")],
@@ -266,8 +214,6 @@ def test_a_plate_with_its_caption_is_not_a_picture_of_itself(vtb, tmp_path):
         == [False, True, False]
 
 
-# ── a long book is rendered by several processes ─────────────────────────────
-
 def _everything_in(d):
     return {name: open(os.path.join(d, name), "rb").read()
             for name in sorted(os.listdir(d))}
@@ -275,12 +221,6 @@ def _everything_in(d):
 
 def test_worker_processes_write_what_one_process_writes(vtb, tmp_path,
                                                         monkeypatch):
-    """
-    Rendering was one page at a time on a ten-core machine: 126 of a 202
-    second warm rebuild. The cache is keyed on a page's bytes, so the
-    workers may not differ from the loop they replace by a single byte —
-    in the pages, their order, or any sidecar beside them.
-    """
     plate = [("image", (60, 80, 400, 560), _png((340, 480), _plate))]
     book = make_book(tmp_path / "book.pdf",
                      [plate] + [typeset_page() for _ in range(4)]
@@ -293,7 +233,6 @@ def test_worker_processes_write_what_one_process_writes(vtb, tmp_path,
     monkeypatch.setattr(pdf_pages, "PDF_POOL_MIN_PAGES", 2)
     monkeypatch.setattr(pdf_pages, "PDF_POOL_WORKERS", 3)
     assert vtb._pdf_pool_workers(7) == min(3, os.cpu_count() or 1)
-    # whoever runs several builds at once may say how many each starts
     monkeypatch.setenv(vtb.PDF_WORKERS_ENV, "1")
     assert vtb._pdf_pool_workers(7) == 1
     monkeypatch.setenv(vtb.PDF_WORKERS_ENV, "many")

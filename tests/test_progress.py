@@ -1,23 +1,15 @@
-"""The progress stream is a contract, not a log.
-
---progress-json is consumed by a GUI on the far side of a pipe (the Calibre
-plugin), which fails silently when a field is renamed or a line stops being
-one JSON object. These tests hold the shape still: one object per line on
-stderr, an "event" key on every one, a result event when a build finishes,
-and an error event carrying the refusal message when it does not.
-"""
+"""The progress stream is a contract, not a log."""
 import json
 
 import pytest
 
 from codicology import progress
 from codicology import witness as witness_mod
-from codicology import convert  # where main looks it up
+from codicology import convert
 
 
 @pytest.fixture(autouse=True)
 def _reset_progress():
-    """The flag is process-global; a test that enables it must not leak."""
     yield
     progress.disable()
 
@@ -41,7 +33,7 @@ def test_one_json_object_per_line_with_an_event_key(capsys):
     events = _events(capsys)
     assert [e["event"] for e in events] == ["progress", "phase"]
     assert events[0]["done"] == 4 and events[0]["total"] == 10
-    # Non-ASCII survives: the message above carries an ellipsis.
+    # Non-ASCII survives: the message carries an ellipsis.
     assert events[1]["message"].endswith("…")
 
 
@@ -64,8 +56,6 @@ def test_convert_emits_a_result_event(tmp_path, monkeypatch, capsys, vtb):
 
 def test_a_refusal_reaches_the_stream_before_the_exit(tmp_path, monkeypatch,
                                                       capsys, vtb):
-    """sys.exit(message) is the pipeline's idiom for refusing; the driver
-    must receive the reason as an event, not only as a status code."""
     monkeypatch.setattr(witness_mod, "witness_available", lambda: True)
     with pytest.raises(SystemExit):
         vtb.main(["--pages-from", str(tmp_path / "missing.pdf"),

@@ -1,15 +1,4 @@
-"""The guard against tables that only count.
-
-A generative recogniser handed a page it cannot read does not always loop.
-Sometimes it counts: three tables on the shelf were nothing but integers
-climbing by one — 674 of them in 2,029 cells on a page of The History of
-Lloyd's, 539 beside the same three words on a part title of TiHKAL, and
-1 to 18 twice around an empty grid on a facsimile plate. The loop guard
-cannot see a count (every six-word run is new) and none of the three pages
-had layer enough for the layer guard. The shapes below are those three and
-the real tables measured beside them; the witness cases are the pages that
-genuinely print a count, which no shape can tell from an invention.
-"""
+"""The guard against tables that only count."""
 import re
 import zipfile
 
@@ -53,7 +42,6 @@ def _page(tmp_path, layer=None, name="page_0007.png"):
 
 @pytest.fixture
 def silent(vtb, monkeypatch):
-    """A classical reader that finds nothing on the page."""
     monkeypatch.setattr(witness_mod, "_classical_text", lambda path: "")
 
 
@@ -65,8 +53,6 @@ def test_the_three_shapes_that_occurred_are_counts(vtb, table, integers):
 
 def test_a_table_that_only_counts_is_dropped_and_the_page_kept(vtb, tmp_path,
                                                                silent):
-    """TiHKAL's part title: the heading is really printed, the table is
-    not, and the layout pass called the table a contents page."""
     items = [_item(vtb, "<h2>Epilogue</h2>", label="SectionHeader"),
              _item(vtb, TIHKAL, label="TableOfContents")]
     out, dropped = vtb.drop_counting_tables(items, _page(tmp_path, "Epilogue"))
@@ -76,8 +62,6 @@ def test_a_table_that_only_counts_is_dropped_and_the_page_kept(vtb, tmp_path,
 
 def test_a_page_that_was_nothing_but_the_count_is_left_empty(vtb, tmp_path,
                                                              silent):
-    """Lloyd's page 49: one item, 2,029 cells. An empty page is something
-    the passes after this one already know how to look at."""
     out, dropped = vtb.drop_counting_tables([_item(vtb, LLOYDS, label="Table")],
                                             _page(tmp_path))
     assert out == [] and dropped == [675]
@@ -91,9 +75,6 @@ def test_an_empty_grid_numbered_round_its_edge_is_dropped(vtb, tmp_path,
 
 
 def test_a_contents_page_is_not_a_count(vtb):
-    """Page numbers climb, and several chapters open on one page — but a
-    contents page says a different thing beside every number. The least
-    varied real one measured had 33 distinct lines beside 36 numbers."""
     toc = _table([[f"Chapter {k}. On the matter of part {k}", 10 + 7 * (k // 2)]
                   for k in range(1, 41)])
     assert vtb._count_in_table(toc) is None
@@ -108,8 +89,6 @@ def test_numbered_rows_are_not_a_count(vtb):
 
 
 def test_a_grid_whose_rows_run_back_and_forth_is_not_a_count(vtb):
-    """A surveyed township numbers its thirty-six sections boustrophedon:
-    half the steps go down, so it never looked like a counter."""
     rows = [list(range(r, r + 6)) for r in range(1, 37, 6)]
     township = _table([row if i % 2 else row[::-1]
                        for i, row in enumerate(rows)])
@@ -117,8 +96,6 @@ def test_a_grid_whose_rows_run_back_and_forth_is_not_a_count(vtb):
 
 
 def test_a_short_run_of_numbers_is_not_a_count(vtb):
-    """Fourteen sizes in a row and two labels: the shape, at a size no
-    invention has come in and plenty of real tables do."""
     shoes = _table([["Left shoes"] + list(range(1, 8)),
                     ["Right shoes"] + list(range(1, 8))])
     assert vtb._count_in_table(shoes) is None
@@ -131,9 +108,6 @@ def test_figures_that_do_not_climb_are_not_a_count(vtb):
 
 def test_a_count_the_pages_own_layer_prints_is_kept(vtb, tmp_path,
                                                     monkeypatch):
-    """A hundred chart has the shape exactly. The layer cannot invent, so
-    what it prints is on the page — however few words it has, and without
-    troubling the classical reader."""
     def boom(path):
         raise AssertionError("the layer had already answered")
     monkeypatch.setattr(witness_mod, "_classical_text", boom)
@@ -146,11 +120,8 @@ def test_a_count_the_pages_own_layer_prints_is_kept(vtb, tmp_path,
 
 def test_a_count_only_the_classical_reader_sees_is_kept(vtb, tmp_path,
                                                         monkeypatch):
-    """A scan: the layer is prose from somewhere else or nothing at all
-    (four real tables measured 0.00 against theirs), and tesseract reads
-    the numbers. Either witness is enough."""
     monkeypatch.setattr(witness_mod, "_classical_text", lambda path: " ".join(
-        str(n) for n in range(1, 101) if n % 7))      # and it misses a few
+        str(n) for n in range(1, 101) if n % 7))
     prose = "the answers to the exercises of this chapter follow " * 9
     items = [_item(vtb, HUNDRED)]
     for layer in (None, "", prose):
@@ -159,9 +130,6 @@ def test_a_count_only_the_classical_reader_sees_is_kept(vtb, tmp_path,
 
 
 def test_a_count_neither_witness_holds_is_dropped(vtb, tmp_path, monkeypatch):
-    """The grid on the facsimile plate: both witnesses read the plate's own
-    figures, which happen to include a few small numbers — 0.22 and 0.28 of
-    the count. Half is the bar."""
     monkeypatch.setattr(witness_mod, "_classical_text",
                         lambda path: "Anno 1546 the 26 day of April 3 5 9 li")
     page = _page(tmp_path, "Journal of Sir Thomas Gresham 1546 2 7 12 18")
@@ -174,8 +142,6 @@ def test_digits_inside_longer_numbers_do_not_vouch(vtb, tmp_path, silent):
 
 
 def test_without_a_witness_a_count_stays_refused(vtb, tmp_path, monkeypatch):
-    """No tesseract and no layer: the loop guard's rule, for the same
-    reason — the shape accuses and nothing can answer for it."""
     monkeypatch.setattr(witness_mod, "_classical_text", lambda path: None)
     assert vtb.drop_counting_tables([_item(vtb, HUNDRED)],
                                     _page(tmp_path)) == ([], [100])
@@ -204,11 +170,7 @@ def test_running_heads_are_left_to_their_own_pass(vtb, tmp_path, silent):
     assert vtb.drop_counting_tables(items, _page(tmp_path)) == (items, [])
 
 
-# --- through a whole build -------------------------------------------------
-
 class PageBackend:
-    """Reads each page as scripted for that page, however often it is asked
-    — an invention that comes back the same on a second look, as these did."""
     batch_size = 4
     name = "fake"
     langs = ["en"]
@@ -238,9 +200,6 @@ def three_pages(tmp_path):
 
 def test_a_build_leaves_the_count_out_fresh_and_from_the_cache(
         vtb, tmp_path, three_pages, monkeypatch, capsys):
-    """The three that prompted this were all sitting in caches, so the guard
-    stands where the book is assembled: the cache keeps what the model said,
-    and no build prints it."""
     monkeypatch.setattr(witness_mod, "_classical_word_count",
                         lambda p, min_len=2: 200)
     monkeypatch.setattr(witness_mod, "_classical_text", lambda path: "Epilogue")

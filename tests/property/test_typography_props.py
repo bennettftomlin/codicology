@@ -1,14 +1,4 @@
-"""Typography restoration (typography.normalize_typography) on generated
-pages.
-
-What the function promises (its docstring and _requote's): quote direction
-restored and the double spaces no printed page contains collapsed; spaced
-ellipses, hyphens and "anything involving letters" left alone; "text inside
-tags is never touched"; a born-digital page (a ".native" witness beside its
-page file) not touched at all. The rule for a quote is "the typesetter's
-own: a quote after space or an opening bracket opens, any other closes; a
-straight apostrophe between letters, after a letter, or eliding is ’."
-"""
+"""Typography restoration (typography.normalize_typography) on generated pages."""
 from __future__ import annotations
 
 import re
@@ -87,8 +77,6 @@ def test_markup_is_never_touched(bodies):
 
 @given(st.lists(pages(), min_size=1, max_size=3))
 def test_only_quotes_turn_and_only_spaces_go(bodies):
-    """Every character but a straight quote is kept, in order; a straight
-    quote becomes a curly one of its own kind; spaces only collapse."""
     for a, b in zip(bodies, _run(bodies)):
         for ta, tb in zip(_texts(a), _texts(b)):
             sa, sb = re.sub(" +", " ", ta), re.sub(" +", " ", tb)
@@ -139,11 +127,7 @@ def test_a_page_that_parsed_still_parses(bodies):
 
 @given(st.lists(_CHARS, min_size=1, max_size=40).map("".join))
 def test_the_typesetters_rule_in_plain_text(text):
-    """On one run of text (no markup), a straight double quote after
-    whitespace, the start or an opening bracket opens; after a letter, a
-    digit or closing punctuation it closes. A straight apostrophe after a
-    letter or digit is ’. (After a dash or another quote mark the rule as
-    written does not say, and nothing is asserted.)"""
+    """Nothing is asserted after a dash or another quote mark; the rule as written does not say."""
     text = text.replace("&", "")
     page = f"<p>{text}</p>"
     out = _run([page])[0][3:-4]

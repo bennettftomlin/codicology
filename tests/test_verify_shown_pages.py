@@ -1,19 +1,4 @@
-"""A page the build chose to show as itself is not a page that went missing.
-
-A scan's text layer is another reader's attempt at the page. Where this
-pipeline's own reading of a page could not be stood behind (a letter in
-facsimile, a ledger in a fourteenth-century hand) the page is shown as a
-picture, and the other reader's attempt at it then looked like a loss: the
-source "has text here and we have none". Studies in the History of
-Accounting and The Knights of Industry each went from "no holes found" to
-"LOOK AT THIS" over pages that were shown on purpose.
-
-The exemption is as narrow as the reason for it. It needs the page to be
-marked as shown, by the build, and the source to be a scan. A born-digital
-page shown as a picture is still a hole: there the layer is the page's own
-text. And a page that merely has a picture on it and no words is still a
-hole anywhere.
-"""
+"""A page the build chose to show as itself is not a page that went missing."""
 import io
 import zipfile
 
@@ -39,7 +24,6 @@ PLAIN = '<figure><img src="images/fig_0000.jpg" alt="Figure" style="max-width:10
 
 
 def _pdf(tmp_path, n, scan):
-    """n pages with a text layer; a scan also has a picture of each page."""
     doc = fitz.open()
     buf = io.BytesIO()
     Image.new("RGB", (120, 160), (235, 232, 225)).save(buf, "PNG")
@@ -80,8 +64,6 @@ def test_a_page_shown_as_itself_on_a_scan_is_not_a_hole(tmp_path, capsys):
 
 
 def test_a_page_with_only_a_picture_on_it_is_still_a_hole(tmp_path, capsys):
-    """The mark is the build's own. A figure standing alone on a page whose
-    source has words is the loss this check exists to catch."""
     pdf = _pdf(tmp_path, 8, scan=True)
     assert verify.main(_epub(tmp_path, 8, PLAIN), pdf) == 1
     said = capsys.readouterr().out
@@ -90,7 +72,6 @@ def test_a_page_with_only_a_picture_on_it_is_still_a_hole(tmp_path, capsys):
 
 
 def test_on_a_born_digital_source_a_shown_page_is_still_a_hole(tmp_path, capsys):
-    """There the layer is the page's own text, and it is not in the book."""
     pdf = _pdf(tmp_path, 8, scan=False)
     assert verify.main(_epub(tmp_path, 8, SHOWN.format(4)), pdf) == 1
     said = capsys.readouterr().out

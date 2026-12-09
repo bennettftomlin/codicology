@@ -1,16 +1,4 @@
-"""A page printed sideways in a book scanned two pages to a sheet has its
-body turned upright before it is read; its head and page number stay as
-printed.
-
-ST 31-91B is scanned two pages to a sheet, and on two sheets a page is
-drawings captioned in type that runs down the page: the recogniser read
-the captions in a different order every time. Which way is up is
-tesseract's orientation check, asked when the pages are loaded. The turn
-waits for the page's first reading: the blocks it calls furniture are cut
-out and set back upright above and below, and only the rest is turned. A
-sheet is turned a page at a time, the left page set above the right. A
-single page set on its side is left: the recogniser reads those well.
-"""
+"""A page printed sideways in a two-pages-to-a-sheet scan has its body turned upright; head and page number stay."""
 import json
 import os
 import shutil
@@ -44,8 +32,6 @@ def _typed_page(words: str, size=(612, 792)) -> "Image.Image":
 
 
 def _with_folio(page: "Image.Image", folio: str) -> "Image.Image":
-    """A page whose folio is printed upright at its head, as the sideways
-    pages of the medical handbook have theirs."""
     page = page.copy()
     d = ImageDraw.Draw(page)
     try:
@@ -60,7 +46,6 @@ GUTTER = 40
 
 
 def _sheet(left, right, gap=GUTTER) -> "Image.Image":
-    """Two pages scanned side by side, the gutter's shadow between them."""
     s = Image.new("RGB", (left.width + right.width + gap, max(left.height, right.height)), "white")
     s.paste(left, (0, 0))
     s.paste(right, (left.width + gap, 0))
@@ -70,7 +55,6 @@ def _sheet(left, right, gap=GUTTER) -> "Image.Image":
 
 
 def _scan_pdf(tmp_path, sheets) -> str:
-    """A PDF whose every page is one picture filling it: a scan."""
     doc = pymupdf.open()
     for k, im in enumerate(sheets):
         f = str(tmp_path / f"sheet{k}.png")
@@ -107,24 +91,17 @@ def _words_in(im, psm="3") -> str:
 
 
 def _on_side(page: "Image.Image") -> "Image.Image":
-    """The body printed a quarter turn clockwise, the folio left upright at
-    the head: the page as the medical handbook prints it."""
     body = page.rotate(-90, expand=True)
     return body
 
 
 def _book(tmp_path):
-    """A book of sheets: the first upright, the second with its left page's
-    body printed on its side, the third with both."""
     left, right = _typed_page("LEFTHAND " + PROSE), _typed_page("RIGHTHAND " + PROSE)
     return _scan_pdf(tmp_path, [_sheet(left, right), _sheet(_on_side(left), right),
                                 _sheet(_on_side(left), _on_side(right))])
 
 
 class _Read:
-    """A cache holding each page's first reading: its furniture, where the
-    test says it is."""
-
     def __init__(self, furniture=()):
         self.furniture, self.asked = list(furniture), []
 
@@ -144,7 +121,6 @@ def test_a_sideways_page_is_noted_when_loaded_and_left_as_it_lies(tmp_path):
     assert src[1]["sideways"] == {"degrees": [270, 0], "spread": True}
     assert src[2]["sideways"] == {"degrees": [270, 270], "spread": True}
     assert not any("turned" in s for s in src)      # nothing turned until it is read
-    # what the check said is remembered under each sheet's name
     assert len(P.load_turns(turns)) == 3
 
 
@@ -156,7 +132,6 @@ def test_the_body_is_turned_and_the_head_kept_upright(tmp_path):
     pdf = _scan_pdf(tmp_path, [sheet] * 3)
     paths = P.load_pages_from_pdf(pdf, _dir(tmp_path, "pages"))
     assert _source(paths[0])["sideways"]["degrees"] == [270, 270]
-    # the first reading found the folios at the head of each page
     W, H = sheet.size
     x_r = left.width + GUTTER
     folio = lambda x: ((x + left.width // 2 - 70) / W, 20 / H, (x + left.width // 2 + 80) / W, 80 / H)
@@ -171,7 +146,6 @@ def test_the_body_is_turned_and_the_head_kept_upright(tmp_path):
         foot = im.crop((0, im.height // 2, im.width, im.height))
         assert _reads_upright(top) and _reads_upright(foot)
         assert "LEFTHAND" in _words_in(top) and "RIGHTHAND" in _words_in(foot)
-        # each folio set upright at the head of its page, as printed
         line = lambda y: _words_in(im.crop((0, y, im.width, y + 100)), psm="7")
         assert "F-4" in line(0) and "F-5" in line(im.height // 2)
 
@@ -195,8 +169,6 @@ def test_an_upright_page_beside_a_sideways_one_is_left_as_printed(tmp_path):
 
 
 def test_without_a_first_reading_and_reading_refused_nothing_is_turned(tmp_path, monkeypatch):
-    """--cache-only: a page with no reading in the cache is left, and is
-    refused with the rest."""
     p = str(tmp_path / "page_0000.png")
     Image.new("RGB", (300, 200), "white").save(p)
     with open(p + ".source.json", "w") as fh:
@@ -224,8 +196,6 @@ def test_what_the_check_said_is_not_asked_again(tmp_path, monkeypatch):
 
 
 def test_a_single_page_on_its_side_is_left_as_it_lies(tmp_path, monkeypatch):
-    """A register set landscape in the history of Lloyd's is read well as it
-    lies, its running head upright above it."""
     upright = _typed_page(PROSE)
     pdf = _scan_pdf(tmp_path, [upright, upright.rotate(-90, expand=True), upright])
     monkeypatch.setattr(pdf_pages, "_which_way_up", lambda im: pytest.fail("a single page was checked"))
@@ -259,8 +229,6 @@ def test_a_typeset_page_is_never_asked(tmp_path, monkeypatch):
 
 
 def test_a_turned_figure_is_cut_from_the_page_as_turned(tmp_path):
-    """The PDF draws the scan the old way up; a figure on the turned page is
-    the page's own crop."""
     p = str(tmp_path / "page_0000.png")
     Image.new("RGB", (100, 140), "white").save(p)
     with open(p + ".source.json", "w") as fh:

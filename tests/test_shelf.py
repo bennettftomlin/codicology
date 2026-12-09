@@ -1,13 +1,4 @@
-"""The shelf, built again and held against the last time.
-
-A change to the pipeline is judged on the books it has already built. Two
-measurements in this project's history said "no change" because they could
-say nothing else, so what is tested here is mostly that a difference is
-seen, and seen as the kind it is: a word, markup alone, a picture, the
-binding. And that what belongs to the occasion (the date, the identifier,
-the commit, which number a picture got, which file a page was bound into)
-is not taken for one.
-"""
+"""The shelf, built again and held against the last time: a difference is seen as the kind it is."""
 import gzip
 import importlib.util
 import io
@@ -77,8 +68,6 @@ def _with(pages, n, body):
     return [(i, body if i == n else b) for i, b in pages]
 
 
-# ── the shelf file ───────────────────────────────────────────────────────────
-
 def _shelf(tmp_path, books):
     path = tmp_path / "shelf.json"
     path.write_text(json.dumps({"books": books}))
@@ -119,15 +108,11 @@ def test_only_the_books_asked_for_and_none_that_are_not_there(tmp_path):
         shelf.chosen(books, ["9"])
 
 
-# ── a print ──────────────────────────────────────────────────────────────────
-
 def test_two_builds_of_one_book_have_one_print(tmp_path):
-    """The identifier, the date and the commit are of the occasion."""
     a = shelf.print_of(_built(tmp_path / "a.epub", identifier="first"))
     b = shelf.print_of(_built(tmp_path / "b.epub", identifier="second"))
     assert a["built_by"] == "0.1.0 first; --typography"
     assert shelf.compare_prints(a, b) == {}
-    # nor is where a reader stopped in an installed copy any part of the book
     with zipfile.ZipFile(str(tmp_path / "b.epub"), "a") as z:
         z.writestr(B.BOOKMARKS, "encoding=json+base64:\nW10=")
     assert shelf.compare_prints(a, shelf.print_of(str(tmp_path / "b.epub"))) == {}
@@ -158,8 +143,6 @@ def test_a_word_gone_is_counted_and_a_page_gone_is_said(tmp_path):
 
 
 def test_a_picture_is_named_by_its_bytes_and_not_by_its_number(tmp_path):
-    """Drop the first picture of a book and every later one is renumbered.
-    That is one page that differs, not every page with a picture on it."""
     two = [(i, b + (f'<img src="images/fig_{i - 1:04d}.png"/>' if i in (1, 2) else "")) for i, b in BOOK]
     one = [(i, b + ('<img src="images/fig_0000.png"/>' if i == 2 else "")) for i, b in BOOK]
     a = shelf.print_of(_built(tmp_path / "a.epub", two,
@@ -172,7 +155,6 @@ def test_a_picture_is_named_by_its_bytes_and_not_by_its_number(tmp_path):
 
 
 def test_a_link_is_named_by_its_page_and_not_by_the_file_it_was_bound_into(tmp_path):
-    """The same pages in fewer, longer files are the same pages."""
     a = shelf.print_of(_built(tmp_path / "a.epub", most=1))
     b = shelf.print_of(_built(tmp_path / "b.epub", most=60))
     flat = shelf.print_of(_built(tmp_path / "c.epub", bound=False))
@@ -182,12 +164,9 @@ def test_a_link_is_named_by_its_page_and_not_by_the_file_it_was_bound_into(tmp_p
     diff = shelf.compare_prints(a, b)
     assert diff["binding"] is True and "words" not in diff and "markup" not in diff
     assert "chapter files" in diff["facts"]
-    # and a book never bound at all has the same pages as one bound and taken apart
     never = shelf.compare_prints(flat, b)
     assert never["binding"] is True and "words" not in never and "markup" not in never
 
-
-# ── a run ────────────────────────────────────────────────────────────────────
 
 class _Builder:
     """Stands in for the command: writes the book it is told to, and does
@@ -242,7 +221,6 @@ def test_a_run_builds_from_borrowed_caches_and_keeps_a_print_of_each(tmp_path):
     out = str(tmp_path / "run")
     record = shelf.build(_shelf(tmp_path, books), out, jobs=2, run=run, say=said.append, python="py")
     assert record["built"] == 3 and record["failed"] == [] and record["books"] == ["7", "8", "9"]
-    # the originals are as they were; what the build wrote, it wrote on its own copy
     assert (tmp_path / "7-ab.ocr.gz").read_bytes() == b"cache of 7"
     assert (tmp_path / "run" / "cache" / "7-ab.ocr.gz").read_bytes() == b"cache of 7refiled"
     assert (tmp_path / "run" / "cache" / "7-ab.second.gz").read_bytes() == b"second"
@@ -262,8 +240,6 @@ def test_a_run_builds_from_borrowed_caches_and_keeps_a_print_of_each(tmp_path):
 
 
 def test_what_the_other_readers_left_beside_a_cache_is_borrowed_with_it(tmp_path):
-    """1123's two tables went back to the first reader's on a run that
-    borrowed the cache and left the second reader's answers behind."""
     books = _three(tmp_path)
     (tmp_path / "8-ab.second.gz").write_bytes(b"second")
     (tmp_path / "8-ab.second.txt").write_text("asked")
@@ -304,9 +280,6 @@ def test_a_run_can_be_taken_up_again_and_can_keep_prints_alone(tmp_path):
 
 
 def test_a_book_with_a_page_never_cached_is_built_the_ordinary_way_when_asked(tmp_path):
-    """A page that reads empty is never cached, so a build from the cache
-    alone has nothing for it. Asked to, the run builds such a book again
-    when the others are done, reading what the cache lacks."""
     books = _three(tmp_path)
     out, said, waited = str(tmp_path / "run"), [], []
     run = _Builder(tmp_path, unread={"8"}, fail={"9"})
@@ -328,7 +301,6 @@ def test_a_book_with_a_page_never_cached_is_built_the_ordinary_way_when_asked(tm
     assert row["rc"] == 0 and row["read live"] == 1
     assert any(s.startswith("[read 1/1] 8 ") and "(1 sent to the reader)" in s for s in said)
     assert "1 of them with pages read (8)" in said[-1]
-    # and a comparison says so, because such a page may read differently the next time
     base = str(tmp_path / "base")
     shelf.build(_shelf(tmp_path, books), base, run=_Builder(tmp_path, unread={"8"}), say=lambda s: None,
                 read_missing=True, settle=lambda: None)
@@ -359,11 +331,8 @@ def test_the_code_a_run_builds_with_can_be_another_checkouts(tmp_path, monkeypat
     shelf.build(_shelf(tmp_path, _three(tmp_path)[:1]), str(tmp_path / "run"), run=run,
                 say=lambda s: None, code=str(tmp_path / "other" / "src"), jobs=4)
     assert seen["path"] == os.pathsep.join([str(tmp_path / "other" / "src"), "/already/there"])
-    # and each build is told how many processes it may render with, the cores shared between them
     assert seen["workers"] == str(max(1, (os.cpu_count() or 1) // 4))
 
-
-# ── two runs ─────────────────────────────────────────────────────────────────
 
 def _two_runs(tmp_path):
     books = _three(tmp_path)
@@ -409,8 +378,6 @@ def test_a_book_built_from_another_cache_is_said_to_be(tmp_path):
 
 
 def test_a_run_is_held_against_the_shelf_as_it_stands(tmp_path):
-    """Which books a rebuild would change: the copies installed, printed
-    without building anything, are a run like any other."""
     books = _three(tmp_path)
     for b in books[:2]:
         b["installed"] = _built(tmp_path / f"installed-{b['id']}.epub", identifier="then")
@@ -425,7 +392,6 @@ def test_a_run_is_held_against_the_shelf_as_it_stands(tmp_path):
     result = shelf.compare(stands, new)
     assert {k: v["state"] for k, v in result["books"].items()} == {
         "7": "the same", "8": "differs", "9": "not built"}
-    # an installed copy has no cache or options to have been built differently from
     assert "built differently" not in result["books"]["8"]
 
 
@@ -441,14 +407,11 @@ def test_the_command_says_by_its_status_whether_anything_differs(tmp_path, capsy
     assert "3 book(s)" in capsys.readouterr().out
 
 
-# ── the whole of it, for real ────────────────────────────────────────────────
-
 pymupdf = pytest.importorskip("pymupdf")
 
 
 @pytest.mark.skipif(importlib.util.find_spec("surya") is None, reason="the command wants surya to be there")
 def test_a_real_book_built_twice_from_its_cache_is_the_same_book(tmp_path, monkeypatch):
-    """The command itself, in a process of its own, from a cache alone."""
     from codicology import pipeline as vtb
     doc = pymupdf.open()
     for n in range(3):
@@ -484,10 +447,6 @@ def test_a_real_book_built_twice_from_its_cache_is_the_same_book(tmp_path, monke
 
 
 def test_what_the_orientation_check_said_outlives_the_run(tmp_path):
-    """A build asks tesseract which way up each scanned page is and keeps
-    the answers beside its (borrowed) cache; the shelf keeps them for the
-    next run, which starts from them, and the book's own cache is not
-    written."""
     books = _three(tmp_path)[:1]
 
     class Learns(_Builder):

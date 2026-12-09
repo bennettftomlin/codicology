@@ -1,11 +1,4 @@
-"""The nav the book ships is valid and forward-marching.
-
-nav_from_placed was extracted from build_epub precisely so these
-invariants — found broken by the 2026-08-18 review — stay pinned:
-every id unique however entries nest or collide on a target (C1/C2),
-the title hunt never reaching backward past anything already placed
-(C3), and groupings degrading to bare headings rather than vanishing.
-"""
+"""The nav the book ships is valid and forward-marching."""
 from codicology import pipeline as pl
 
 
@@ -41,8 +34,6 @@ def _ids(tree):
 
 
 def test_two_entries_in_one_section_sharing_a_page_get_distinct_ids(vtb):
-    """C2: two short chapters under one BOOK open on the same physical
-    page; the frozen len(links) once gave them identical ids."""
     placed = [
         (_entry("BOOK ONE", None, depth=0), None, False),
         (_entry("I ALPHA", 5), 5, True),
@@ -58,9 +49,6 @@ def test_two_entries_in_one_section_sharing_a_page_get_distinct_ids(vtb):
 
 
 def test_the_hunt_never_reaches_backward_past_a_folio_placement(vtb):
-    """C3: an entry with no folio, listed AFTER folio-resolved chapters,
-    must be hunted forward of them — its title also appearing in an
-    earlier chapter's prose must not win."""
     bodies = ["<p>x</p>"] * 40
     bodies[3] = "<p>The Reckoning was discussed in passing here.</p>"
     bodies[20] = "<p>THE RECKONING</p><p>The chapter opens.</p>"
@@ -87,10 +75,6 @@ def test_an_unresolvable_grouping_stays_a_bare_heading(vtb):
 
 
 def test_a_childless_grouping_ships_as_a_link_not_an_empty_list(vtb):
-    """ebooklib writes <ol/> for a section with no children, and an <ol>
-    with no <li> is invalid in a nav document — five installed books were
-    shipping one. A grouping that ends up childless is the plain link it
-    always was."""
     placed = [(_entry("Chapter One", 10, 1), 10, True),
               (_entry("Chapter Two", 20, 1), 20, True),
               (_entry("A Section", 21, 2), 21, True)]

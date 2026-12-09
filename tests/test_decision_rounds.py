@@ -1,12 +1,4 @@
-"""A second round of review does not cost the first.
-
-The OCR cache holds a book's reading as it was made, so a rebuild has to
-apply every correction again. Importing the second round's decisions used
-to replace the first round's file, and the next rebuild came out without
-them. Rounds are now kept apart on disk and applied in order; a row can be
-taken out of use without being forgotten; and the book as it was built
-survives a second in-place apply.
-"""
+"""A second round of review does not cost the first: rounds are kept apart on disk and applied in order."""
 import base64
 import io
 import json
@@ -43,8 +35,6 @@ def target(tmp_path):
     return str(tmp_path / "cache" / "book-disputes.decisions.json")
 
 
-# ── rounds ───────────────────────────────────────────────────────────────────
-
 def test_the_first_file_is_the_first_round(tmp_path, target):
     src = _exported(tmp_path, "one.json", [_fix(BODY, 1, "he")], sheet="aaa")
     done = review.file_decisions(src, target)
@@ -55,7 +45,6 @@ def test_the_first_file_is_the_first_round(tmp_path, target):
 
 
 def test_the_same_sheet_exported_again_replaces_its_round(tmp_path, target):
-    """The reviewer changing their mind, not a new round."""
     review.file_decisions(_exported(tmp_path, "a.json", [_fix(BODY, 1, "he")],
                                     sheet="aaa"), target)
     again = _exported(tmp_path, "b.json",
@@ -90,8 +79,6 @@ def test_another_sheets_file_is_a_new_round_and_the_old_one_is_kept(tmp_path,
 
 def test_files_from_before_sheets_named_themselves_are_judged_by_their_rows(
         tmp_path, target):
-    """A second round is about other words: the first round's are no
-    longer in dispute."""
     review.file_decisions(_exported(tmp_path, "a.json", [_fix(BODY, 1, "he")]),
                           target)
     same = _exported(tmp_path, "b.json",
@@ -124,14 +111,10 @@ def test_something_that_is_not_a_decisions_file_is_refused(tmp_path, target):
     assert not os.path.exists(target)
 
 
-# ── a build applies every round, in order ────────────────────────────────────
-
 def test_a_rebuild_applies_the_earlier_rounds_it_was_not_told_about(vtb,
                                                                     tmp_path,
                                                                     target,
                                                                     capsys):
-    """The plugin names one file. Round two was reviewed against round
-    one's text, so it only lands if round one has."""
     review.file_decisions(
         _exported(tmp_path, "a.json", [_fix(BODY, 1, "he")], sheet="aaa"),
         target)
@@ -142,7 +125,6 @@ def test_a_rebuild_applies_the_earlier_rounds_it_was_not_told_about(vtb,
     rounds = vtb._decision_rounds(target)
     assert [os.path.basename(p) for p in rounds] == [
         "book-disputes.decisions.r1.json", "book-disputes.decisions.json"]
-    # named twice, applied once
     assert vtb._decision_rounds([rounds[0], target]) == rounds
 
     bodies = [BODY]
@@ -155,8 +137,6 @@ def test_a_rebuild_applies_the_earlier_rounds_it_was_not_told_about(vtb,
     assert alone == [BODY]
     assert "stale decision" in capsys.readouterr().out
 
-
-# ── a row taken out of use ───────────────────────────────────────────────────
 
 def test_a_retired_row_is_not_applied_and_is_said(vtb, tmp_path, target,
                                                   capsys):
@@ -209,8 +189,6 @@ def test_apply_leaves_a_retired_row_alone(tmp_path, capsys):
     assert "to be nor not" in page
 
 
-# ── the book as it was built ─────────────────────────────────────────────────
-
 def test_the_original_survives_a_second_apply_in_place(tmp_path):
     epub = _epub(tmp_path, {0: BODY})
     original = open(epub, "rb").read()
@@ -250,8 +228,6 @@ def test_entries_no_correction_touched_are_written_back_as_they_were(tmp_path):
     assert after["EPUB/page_0000.xhtml"][3] != before["EPUB/page_0000.xhtml"][3]
 
 
-# ── the sheet says which record it came from ─────────────────────────────────
-
 def test_an_exported_file_carries_its_sheets_fingerprint():
     report = {"epub": "book.epub", "pdf": "book.pdf", "page_files": 1,
               "disputes": [{"page": 0, "surya": "be", "tesseract": "he",
@@ -268,11 +244,7 @@ def test_an_exported_file_carries_its_sheets_fingerprint():
     assert review._fingerprint(other) != meta["sheet"]
 
 
-# ── run crops come from the page the run was read on ─────────────────────────
-
 def test_a_runs_ink_is_cut_from_the_pdf_page_not_the_book_page(tmp_path):
-    """Wherever a blank or a duplicate was dropped ahead of it, a book page
-    sits later in the PDF. The word crops knew; these did not."""
     pdf = str(tmp_path / "book.pdf")
     Image.new("RGB", (300, 400), (255, 0, 0)).save(
         pdf, "PDF", save_all=True,
@@ -286,11 +258,7 @@ def test_a_runs_ink_is_cut_from_the_pdf_page_not_the_book_page(tmp_path):
     assert b > 200 and r < 60, "the second PDF page is the blue one"
 
 
-# ── a long run can be deleted ────────────────────────────────────────────────
-
 def test_a_long_runs_text_is_recorded_whole(tmp_path, monkeypatch):
-    """Cut at 2,000 characters, the text a "delete run" decision carries no
-    longer matched the page, and the deletion could never be applied."""
     words = [chr(97 + k // 26) + chr(97 + k % 26) + "moxen"
              for k in range(260)]              # 260 words nobody printed
     body = f"<p>Real prose here. {' '.join(words)} More real prose.</p>"
@@ -313,8 +281,6 @@ def test_a_long_runs_text_is_recorded_whole(tmp_path, monkeypatch):
     page = zipfile.ZipFile(epub).read("EPUB/page_0000.xhtml").decode()
     assert "moxen" not in page and "Real prose here." in page
 
-
-# ── the verb ─────────────────────────────────────────────────────────────────
 
 def test_the_decisions_verb_files_lists_and_retires(tmp_path, target, capsys):
     one = _exported(tmp_path, "a.json", [_fix(BODY, 1, "he")], sheet="aaa")

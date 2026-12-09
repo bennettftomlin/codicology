@@ -1,9 +1,4 @@
-"""An equation set on its own line, written as MathML.
-
-The recogniser writes it as TeX inside <math display="block">, which has no
-MathML namespace and so is shown by every reading system as the TeX itself:
-429 times in 14 books on the shelf.
-"""
+"""An equation set on its own line, written as MathML rather than TeX inside <math display="block">."""
 import re
 import zipfile
 
@@ -65,8 +60,7 @@ def test_an_equation_in_a_line_of_text_is_not_touched():
 
 
 def test_a_page_with_mathml_says_so_in_the_package(tmp_path, monkeypatch):
-    """EPUB 3.3: a content document holding MathML has the "mathml" property,
-    and a page bound into a chapter file gives it to the file."""
+    """EPUB 3.3: a content document holding MathML has the "mathml" property, and a chapter file takes it from its pages."""
     from PIL import Image, ImageDraw
     from codicology import binding as B
     monkeypatch.setenv(P.PANDOC_ENV, str(tmp_path / "no-such-pandoc"))
@@ -132,8 +126,6 @@ def test_homebrews_pandoc_comes_before_the_one_path_finds_first(monkeypatch, tmp
 
 @needs_pandoc
 def test_an_equation_whose_brace_never_closes_costs_only_itself():
-    # Principles of Macroeconomics: pandoc 3 read on from an unclosed \text{
-    # through the separator, and every equation of the book went out as text.
     texs = [r"\frac{a}{b}",
             r"CPI = \frac{\text{current cost of basket}}{1982-1984 \text{ cost of basket",
             r"\text{Implicit price deflator} = \frac{\text{nominal GDP}}{\text{real GDP}}",

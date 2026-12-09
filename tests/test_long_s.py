@@ -1,10 +1,4 @@
-"""The long s, which a witness that has never met it reads as an f.
-
-Lloyd's register of 1764 prints "Swainſon", "Guernſy", "Amſt.", "Briſt.".
-The first reader writes s. Apple Vision wrote f, and the ladder took its
-word five times out of five, all wrong. One such pair in a book may be a
-real misreading; a book with three prints a long s.
-"""
+"""The long s, which a witness that has never met it reads as an f; three such pairs in a book mean a long s."""
 import json
 
 import pytest

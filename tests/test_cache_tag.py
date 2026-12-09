@@ -1,11 +1,4 @@
-"""The language list is not part of a reading it does not steer.
-
-The cache tag was "engine|languages", and a cache whose tag does not match
-loads nothing and is overwritten by the next save. Surya at this pin is
-called with the page images alone, so "en,de" typed for one book — and the
-Calibre plugin keeps that field as a default for every later book — threw
-away an hour's reading to change one line of metadata.
-"""
+"""The language list is not part of a reading it does not steer, so it is not part of the cache tag."""
 import gzip
 import json
 
@@ -44,7 +37,6 @@ def test_another_language_list_reads_the_same_surya_cache(tmp_path):
 
 
 def test_a_cache_written_with_the_old_tag_still_loads(tmp_path):
-    """Every cache on the shelf says "surya|en"."""
     path, page = str(tmp_path / "c.ocr.gz"), _png(tmp_path)
     key = vtb.OCRCache(path, "surya", ["en"])._key(page)
     for old in ("surya|en", "surya|en,de", "surya|"):
@@ -54,7 +46,6 @@ def test_a_cache_written_with_the_old_tag_still_loads(tmp_path):
 
 
 def test_saving_does_not_lose_the_pages_already_there(tmp_path):
-    """The loss itself: a second language list, one new page, a save."""
     path = str(tmp_path / "c.ocr.gz")
     old, new = _png(tmp_path, b"a"), _png(tmp_path, b"b")
     key = vtb.OCRCache(path, "surya", ["en"])._key(old)
@@ -81,7 +72,6 @@ def test_another_engines_cache_is_not_served(tmp_path):
 
 
 def test_an_engine_the_languages_steer_keeps_them_in_its_tag(tmp_path):
-    """Only an engine that declares itself blind to them drops them."""
     path, page = str(tmp_path / "c.ocr.gz"), _png(tmp_path)
     c = vtb.OCRCache(path, "an-engine-that-takes-languages", ["en"])
     c.put(page, [vtb.PageItem(html="<p>in English</p>")])

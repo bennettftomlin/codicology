@@ -1,13 +1,4 @@
-"""Typography restoration: put back what the recogniser flattened, and only
-that.
-
-The boundary this file patrols: restoration versus modernisation. The printed
-page had directional quotes and single spaces — the OCR flattened them, so
-putting them back recovers the page. The same page set its ellipses ". . ."
-with spaces because that is how its printing house worked — "normalising"
-those would replace the book's typography with ours, and stays refused. No
-letter is ever touched, which is the invariant every test here re-asserts.
-"""
+"""Typography restoration: put back what the recogniser flattened, and only that."""
 
 
 def test_double_quotes_take_direction_from_context(vtb):
@@ -27,7 +18,6 @@ def test_apostrophes_in_contractions_and_possessives(vtb):
 
 
 def test_wade_giles_romanisation_keeps_its_glottal_marks(vtb):
-    """ch'ü and ts'ung carry the mark between letters — always ’."""
     bodies = ["<p>Ch'en Tu-hsiu and the ch'ü of Hsin ch'ing-nien.</p>"]
     vtb.normalize_typography(bodies)
     assert "Ch’en" in bodies[0] and "ch’ü" in bodies[0]
@@ -50,7 +40,6 @@ def test_a_single_quotation_still_opens(vtb):
 
 
 def test_double_spaces_collapse_and_ellipses_do_not(vtb):
-    """". . ." is the book's own typography; the double space is nobody's."""
     bodies = ["<p>It ended.  Badly.  The record shows . . . nothing.</p>"]
     st = vtb.normalize_typography(bodies)
     assert "It ended. Badly." in bodies[0]
@@ -97,8 +86,6 @@ def test_clean_text_reports_nothing(vtb):
 
 
 def test_a_born_digital_page_keeps_the_publishers_punctuation(vtb, tmp_path):
-    """Its text is the publisher's typesetting, not a flattening to repair —
-    even when it contains marks the heuristic would love to change."""
     scan = tmp_path / "p0.png"; scan.write_bytes(b"")
     native = tmp_path / "p1.png"; native.write_bytes(b"")
     (tmp_path / "p1.png.native").write_bytes(b"")

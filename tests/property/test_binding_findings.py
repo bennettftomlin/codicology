@@ -1,8 +1,4 @@
-"""What the property tests of binding found, shrunk to named cases.
-
-Each is marked xfail (strict) until binding is mended: when one starts to
-pass, the mark comes off and it stays as an ordinary test.
-"""
+"""What the property tests of binding found, as named cases: xfail (strict) until binding is mended."""
 import re
 
 import pytest

@@ -1,14 +1,4 @@
-"""Replacing a page with a re-shot source.
-
-Some pages the capture can never resolve, however cleverly the frames are
-scored: the information is simply not in the video. Re-photographing that one
-page is the only fix, so the patch path has to be trustworthy — it must land on
-the page named and no other, treat the re-shot source exactly as it treats a
-captured one, and pick the good frame out of a hand-held clip.
-
-Everything here is synthetic: a few small images, a few three-to-five frame
-clips written with cv2.VideoWriter into tmp_path. No OCR, no real video.
-"""
+"""Replacing a page with a re-shot source (synthetic images and short clips, no OCR)."""
 import json
 import os
 
@@ -16,8 +6,6 @@ import cv2
 import numpy as np
 import pytest
 
-
-# ── helpers ───────────────────────────────────────────────────────────────────
 
 PATCH_DEFAULTS = dict(min_area_ratio=0.15, rotate=0, no_warp=True,
                       enhance=False, deskew=False)
@@ -84,8 +72,6 @@ def ids_for(vtb, n):
     return [vtb.page_id(i // 2, i % 2) for i in range(n)]
 
 
-# ── which page a patch lands on ───────────────────────────────────────────────
-
 def test_patch_by_run_id_replaces_only_the_named_page(vtb, page_files, still,
                                                       pages_dir):
     paths = page_files(4)
@@ -99,7 +85,6 @@ def test_patch_by_run_id_replaces_only_the_named_page(vtb, page_files, still,
     assert paths[2] != before[2]
     assert [paths[i] for i in (0, 1, 3)] == [before[i] for i in (0, 1, 3)]
     assert os.path.dirname(paths[2]) == pages_dir
-    # The page on disk is the re-shot one, not the page it displaced.
     patched = cv2.imread(paths[2]).mean()
     assert abs(patched - cv2.imread(source).mean()) < 3
     assert abs(patched - cv2.imread(before[2]).mean()) > 20
@@ -119,15 +104,6 @@ def test_patch_by_position_works_without_a_page_map(vtb, page_files, still,
 
 def test_run_id_without_a_page_map_stops_the_run(vtb, page_files, still,
                                                  pages_dir):
-    """
-    Naming a page by run with no page map to resolve it against is fatal.
-
-    It would be gentler to warn and carry on, but patches run BEFORE anything is
-    dropped, so an id that resolves to nothing here is always a typo or a missing
-    map — never a page legitimately absent from this build. Carrying on hands
-    back a book the reader believes was mended and was not, and a warning printed
-    an hour into a run is a warning nobody sees.
-    """
     paths = page_files(2)
     before = list(paths)
 
@@ -137,7 +113,6 @@ def test_run_id_without_a_page_map_stops_the_run(vtb, page_files, still,
 
 
 def test_unknown_id_stops_the_run(vtb, page_files, still, pages_dir):
-    """A patch naming a page that does not exist is a typo, and typos stop."""
     paths = page_files(4)
     before = list(paths)
     ids = ids_for(vtb, 4)
@@ -148,7 +123,6 @@ def test_unknown_id_stops_the_run(vtb, page_files, still, pages_dir):
 
 
 def test_position_outside_the_book_stops_the_run(vtb, page_files, still, pages_dir):
-    """A position past the end of the book is likewise a mistake, not a no-op."""
     paths = page_files(3)
     before = list(paths)
 
@@ -189,16 +163,9 @@ def test_count_matches_the_pages_actually_replaced(vtb, page_files, still,
     assert applied == len(changed) == 2
 
 
-# ── a patch is held to the same standard as a capture ─────────────────────────
-
 def test_patch_goes_through_the_same_crop_and_clean_path(vtb, make_page,
                                                          page_files, tmp_path,
                                                          pages_dir):
-    """
-    The promise in apply_patches is that a patched page is not distinguishable
-    from one the capture produced: same detect/warp/enhance/deskew. A source
-    dropped in raw would arrive with the desk still around it.
-    """
     source = str(tmp_path / "on_desk.jpg")
     cv2.imwrite(source, on_desk(make_page()))
     raw = cv2.imread(source)
@@ -212,7 +179,6 @@ def test_patch_goes_through_the_same_crop_and_clean_path(vtb, make_page,
     assert written.shape[0] < raw.shape[0] and written.shape[1] < raw.shape[1]
     assert dark_fraction(raw) > 0.5          # the source is mostly desk
     assert dark_fraction(written) < 0.35     # the page that lands is not
-    # Identical to running the capture's own preparation over the same source.
     expected = vtb._prepare_page_image(raw, 0.15, 0, False, True, True)
     assert written.shape == expected.shape
     assert np.abs(written.astype(float) - expected.astype(float)).mean() < 2.0
@@ -231,8 +197,6 @@ def test_patch_left_alone_when_no_stage_is_asked_for(vtb, make_page, page_files,
     assert written.shape == raw.shape
     assert np.abs(written.astype(float) - raw.astype(float)).mean() < 2.0
 
-
-# ── a patch source may be a clip ──────────────────────────────────────────────
 
 def test_still_gives_one_frame_and_a_clip_gives_all_of_them(vtb, make_page,
                                                             still, tmp_path):
@@ -272,13 +236,6 @@ def test_clip_patch_keeps_the_sharp_frame(vtb, make_page, page_files, tmp_path,
 
 def test_clip_patch_rejects_the_sharpest_frame_when_a_hand_covers_the_page(
         vtb, make_page, page_files, tmp_path, pages_dir):
-    """
-    The frame with fingers across the text is the *sharpest* frame in the clip —
-    a hand pressed flat photographs harder-edged than the paper under it — so
-    ranking on sharpness alone hands the book a page with a hand on it. The
-    patch path must score clips the way the capture does, hand penalty included,
-    and keep the marginally softer frame that shows the whole page.
-    """
     clear = cv2.GaussianBlur(make_page(), (5, 5), 0)
     handed = make_page(hand=True)
     assert vtb.blur_score(handed) > 5 * vtb.blur_score(clear), \
@@ -295,8 +252,6 @@ def test_clip_patch_rejects_the_sharpest_frame_when_a_hand_covers_the_page(
     assert skin_fraction(vtb, decoded[1]) > 0.1   # the trap really is in the clip
     assert skin_fraction(vtb, written) < 0.02     # and it is not what got kept
 
-
-# ── _prepare_page_image ───────────────────────────────────────────────────────
 
 def test_prepare_page_image_returns_the_frame_untouched_when_nothing_is_asked(
         vtb, make_page):
@@ -319,14 +274,10 @@ def test_prepare_page_image_crops_the_desk_away(vtb, make_page):
     assert dark_fraction(out) < dark_fraction(desk) / 2
 
 
-# ── load_patches ──────────────────────────────────────────────────────────────
-
 PAGE_ID_BUG = "load_patches references an undefined PAGE_ID, so every id check raises NameError"
 
 
 def test_missing_patch_file_is_fatal(vtb, tmp_path):
-    """A patch naming a file that is not there must stop the run, not run on
-    and fail an hour later when the page is written."""
     with pytest.raises(SystemExit):
         vtb.load_patches(f"r060p1={tmp_path / 'never_taken.jpg'}")
 
@@ -345,12 +296,6 @@ def test_inline_pairs_and_a_json_file_describe_the_same_patches(vtb, still,
 
 def test_id_shaped_like_nothing_is_caught_when_it_is_resolved(vtb, page_files,
                                                               still, pages_dir):
-    """
-    An id is no longer checked for shape when the patch list is read, because a
-    page may be named for the photograph it came from and a filename can look
-    like anything. It is caught instead where it can actually be checked —
-    against the book's own page ids.
-    """
     src = still()
     assert vtb.load_patches(f"folio-sixty={src}") == {"folio-sixty": src}
 

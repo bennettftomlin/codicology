@@ -1,11 +1,5 @@
-"""Generated pages for the property tests: structured xhtml bodies with a
-small vocabulary, so the same word stands many times on a page, in every
-script and spelling the shelf prints it in.
-
-The vocabulary is deliberately awkward: Greek with breathings and accents
-(polytonic), macrons written both precomposed (ē) and as e + U+0304,
-combining acute, the fi ligature, long s, curly and straight apostrophes,
-a Latin-Greek compound, and a few plain English words that recur.
+"""Generated pages for the property tests: xhtml bodies drawn from a small, deliberately awkward vocabulary,
+so the same word stands many times on a page in every script and spelling the shelf prints it in.
 """
 import html
 import re
@@ -42,8 +36,6 @@ INLINE = ["i", "b", "em", "sup", "small", "span"]
 
 
 def entity_form(word: str, draw) -> str:
-    """The word as xhtml may store it: an entity for an accented letter or
-    a curly apostrophe, sometimes."""
     out = []
     for ch in word:
         if ch == "’" and draw(st.booleans()):
@@ -59,8 +51,6 @@ def entity_form(word: str, draw) -> str:
 
 @st.composite
 def word_markup(draw, vocab=VOCAB, breaks=True):
-    """One printed word: maybe set in another type, maybe broken across a
-    line with a hyphen, maybe stored with entities."""
     w = draw(st.sampled_from(vocab))
     text = entity_form(w, draw)
     if breaks and len(w) >= 4 and draw(st.integers(0, 9)) == 0:
@@ -108,7 +98,5 @@ def page_body(draw, vocab=VOCAB, breaks=True, max_blocks=4, max_words=14):
 
 
 def reader_text(body: str) -> str:
-    """A page as epub_page_texts hands it to the readers: every tag one
-    space, then entities unescaped (written out here, not imported, so the
-    property does not take the code's word for it)."""
+    """A page as epub_page_texts hands it to the readers (written out here, not imported, so the property does not take the code's word for it)."""
     return html.unescape(re.sub(r"<[^>]+>", " ", body))

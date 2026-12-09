@@ -1,11 +1,4 @@
-"""Chapter-endnotes linking: a "Notes" section closes each chapter.
-
-The scoping rule is position and nothing else — markers since the previous
-section belong to this one. What needs testing is the honesty at the edges:
-entries that continue onto the next page are accepted only while their
-numbers keep ascending, numbers reused across chapters bind locally, and a
-marker with no entry stays plain rather than pointing at nothing.
-"""
+"""Chapter-endnotes linking: a Notes section closes each chapter."""
 import re
 
 
@@ -75,12 +68,6 @@ def test_twice_cited_note_gets_one_id_and_two_links(vtb):
 
 
 def test_a_back_of_book_layout_falls_back_when_chapter_sections_find_nothing(vtb):
-    """
-    Counting "Notes" headings guesses the layout. A back-of-book section
-    whose title appears twice — in the contents and again at the section —
-    looks like chapter endnotes, parses to nothing, and used to give up:
-    one book lost all 893 of its links that way, silently.
-    """
     bodies = [
         "<p>Contents</p><p>Notes</p>",                  # the word, in the contents
         "<p>One.<sup>1</sup> Two.<sup>2</sup></p>",
@@ -93,11 +80,6 @@ def test_a_back_of_book_layout_falls_back_when_chapter_sections_find_nothing(vtb
     chapter = vtb.link_chapter_notes([b for b in bodies], dropped=set())
     assert chapter["sections"] == 0, "fixture must defeat the chapter path"
     stats = vtb.link_notes(bodies, dropped=set())
-    # All three bind, each to its own chapter. Chapter two has a single
-    # note and therefore a single marker, and a one-marker group stands
-    # because the notes section says that chapter exists — without that it
-    # was either dropped (the marker left plain) or folded into chapter one
-    # (the marker sent to Alpha, which is worse).
     assert stats["linked"] == 3 and not stats["misaligned"], stats
     assert stats["groups"] == 2, stats
     assert 'epub:type="noteref"' in bodies[1]
@@ -106,11 +88,6 @@ def test_a_back_of_book_layout_falls_back_when_chapter_sections_find_nothing(vtb
 
 
 def test_entries_whose_forms_alternate_all_link(vtb):
-    """sup 1, plain 2, sup 3 on one page: three sequential per-pattern
-    passes shared one ascending counter, so the sup pass consumed 1, met
-    3 while expecting 2, and dropped it forever — entry 3's marker stayed
-    unlinked though the entry was on the page. One position-ordered scan
-    takes them as printed."""
     bodies = [
         "<p>Alpha.<sup>1</sup> Beta.<sup>2</sup> Gamma.<sup>3</sup></p>",
         '<h2>Notes</h2><p><sup>1</sup> First source.</p>'
@@ -123,10 +100,7 @@ def test_entries_whose_forms_alternate_all_link(vtb):
     assert 'href="page_0001.xhtml#note-c0-3"' in bodies[0]
 
 
-# ── which layout a book actually uses is settled by the book ────────────────
-
 def _chapter_layout(n_chapters=2, notes_each=3):
-    """Prose chapters each followed by their own Notes section."""
     bodies = []
     for c in range(n_chapters):
         bodies.append("<p>text" + "".join(f"<sup>{k}</sup>"
@@ -138,7 +112,6 @@ def _chapter_layout(n_chapters=2, notes_each=3):
 
 
 def test_a_true_chapter_layout_still_wins(vtb):
-    """Both layouts are read now, so the ordinary case must not change."""
     bodies = _chapter_layout()
     stats = vtb.link_chapter_notes(list(bodies), set())
     assert stats["sections"] == 2 and stats["linked"] == 6
@@ -149,11 +122,6 @@ def test_a_true_chapter_layout_still_wins(vtb):
 
 
 def test_a_back_of_book_section_that_says_notes_twice_is_not_two_chapters(vtb):
-    """One continuous back-of-book section, its title set again on the page
-    where the entries begin. Read as chapter-endnotes it scopes by position
-    and accounts for almost nothing; read as one grouped section it binds
-    every marker. The book decides, by how many of its own markers each
-    layout can account for."""
     prose = [f"<p>ch{c}." + "".join(f"<sup>{k}</sup>" for k in range(1, 6))
              + "</p>" for c in range(4)]
     notes = ["<h1>NOTES</h1>",
@@ -165,10 +133,7 @@ def test_a_back_of_book_section_that_says_notes_twice_is_not_two_chapters(vtb):
     bodies = prose + notes
     chapter = vtb.link_chapter_notes(list(bodies), set())
     section = vtb.link_notes(list(bodies), set())
-    # Read as chapter-endnotes, the first NOTES head has no entries of its
-    # own: they are under the second head, and a section's notes never run
-    # past the next section's head. It once read on into them and sent all
-    # four chapters to chapter one's notes; now it binds nothing.
+    # read as chapter-endnotes this binds nothing: the first NOTES head has no entries of its own
     assert chapter["sections"] == 0 and chapter["linked"] == 0
     # the section layout tells the four apart, and pairs them with the body
     assert section["groups"] == 4 and not section["misaligned"]
@@ -178,8 +143,6 @@ def test_a_back_of_book_section_that_says_notes_twice_is_not_two_chapters(vtb):
     assert [re.search(r"#note-g(\d+)-1", read[c]).group(1) for c in range(4)] \
         == ["0", "1", "2", "3"], "each chapter must reach its own notes"
 
-
-# ── a missing entry does not end its group ───────────────────────────────────
 
 def _missing(n_notes=10, gone=(7,), extra=""):
     """Two chapters of n_notes calls each; in the first chapter's notes the
@@ -195,8 +158,6 @@ def _missing(n_notes=10, gone=(7,), extra=""):
 
 
 def test_the_entries_after_a_missing_one_still_link(vtb):
-    """2083 and 2106: one entry the reading lost stopped its whole group,
-    and every call after it went unlinked."""
     bodies = _missing()
     stats = vtb.link_chapter_notes(bodies, set())
     assert stats["sections"] == 2
@@ -217,15 +178,11 @@ def test_two_missing_together_are_stepped_over_and_three_are_not(vtb):
 
 
 def test_a_stray_number_does_not_carry_the_walk_off(vtb):
-    """A number that jumps but is not followed by its own next is not an
-    entry: a year, a page reference, a figure in a note's own text."""
     bodies = _missing(n_notes=5, gone=(), extra="<p>8. A line that is not a note.</p>")
     vtb.link_chapter_notes(bodies, set())
     assert 'id="note-c0-8"' not in bodies[1]
     assert all(f'note-c0-{k}"' in bodies[0] for k in range(1, 6))
 
-
-# ── an entry printed without its full stop ───────────────────────────────────
 
 def _bare(entry_for_7, n_notes=10, extra=""):
     bodies = _missing(n_notes=n_notes, gone=(7,), extra=extra)
@@ -234,7 +191,6 @@ def _bare(entry_for_7, n_notes=10, extra=""):
 
 
 def test_an_entry_without_its_full_stop_links_between_its_neighbours(vtb):
-    """2083: "<li>12 The newspaper…" between 11. and 13. left call 12 plain."""
     bodies = _bare("<p>7 The newspaper said so.</p>")
     stats = vtb.link_chapter_notes(bodies, set())
     assert 'href="page_0001.xhtml#note-c0-7"' in bodies[0]
@@ -256,8 +212,6 @@ def test_a_bare_number_out_of_sequence_is_not_an_entry(vtb):
     assert 'note-c0-9"' in bodies[0]          # the gap step still carries on
 
 
-# ── notes heads and entries the reader set unusually ────────────────────────
-
 def _two_chapters(head1, entries1):
     return ["<p>One.<sup>1</sup> Two.<sup>2</sup> Three.<sup>3</sup></p>",
             head1 + entries1,
@@ -266,8 +220,6 @@ def _two_chapters(head1, entries1):
 
 
 def test_a_notes_head_read_as_a_paragraph_still_opens_the_section(vtb):
-    """Decolonising the University: "<p>Notes</p>", and the chapter's calls
-    were bound to the next chapter's notes."""
     bodies = _two_chapters("<p>Notes</p>", "<ol><li>1. a</li><li>2. b</li><li>3. c</li></ol>")
     stats = vtb.link_chapter_notes(bodies, set())
     assert stats["sections"] == 2 and stats["linked"] == 6
@@ -281,8 +233,6 @@ def test_a_paragraph_saying_notes_without_entries_from_one_is_not_a_head(vtb):
 
 
 def test_entries_a_list_numbers_itself_are_counted(vtb):
-    """Revolutionary Movements in Africa ch. 10: notes 1-4 numbered by the
-    list, "5." onwards in text."""
     bodies = ["<p>a<sup>1</sup> b<sup>2</sup> c<sup>3</sup> d<sup>4</sup> e<sup>5</sup> f<sup>6</sup></p>",
               "<h2>NOTES</h2><ol><li>Kurita.</li><li>Leftist.</li><li>Sikainga.</li>"
               "<li>Johnson.</li></ol><ol style=\"list-style-type: none;\">"
@@ -294,8 +244,6 @@ def test_entries_a_list_numbers_itself_are_counted(vtb):
 
 
 def test_a_list_the_page_broke_does_not_count_from_one_again(vtb):
-    """Decolonising the University ch. 8: note 1 under the head, notes 2 on
-    as a fresh list on the next page. Counted from 1 they were each one low."""
     bodies = ["<p>a<sup>1</sup> b<sup>2</sup> c<sup>3</sup> d<sup>4</sup></p>",
               "<h2>Notes</h2><ol style=\"list-style-type: none;\"><li>1. Tomaselli.</li></ol>",
               "<p>(eds) Handbook, p. 352.</p><ol><li>Kovach.</li><li>Clandinin.</li></ol>",
@@ -306,9 +254,6 @@ def test_a_list_the_page_broke_does_not_count_from_one_again(vtb):
 
 
 def test_a_list_the_page_broke_counts_on_where_the_totals_meet(vtb):
-    """The same chapter as the book prints it: three calls, note 1 under the
-    head, notes 2 and 3 as a fresh list on the next page. Counted on from 2,
-    the section ends on the chapter's last call, so nothing was lost."""
     bodies = ["<p>a<sup>1</sup> b<sup>2</sup> c<sup>3</sup></p>",
               "<h2>Notes</h2><ol style=\"list-style-type: none;\"><li>1. Tomaselli.</li></ol>",
               "<p>(eds) Handbook, p. 352.</p><ol><li>Kovach.</li><li>Clandinin.</li></ol>",
@@ -319,8 +264,6 @@ def test_a_list_the_page_broke_counts_on_where_the_totals_meet(vtb):
 
 
 def test_a_paragraph_notes_head_whose_first_note_is_long_counts(vtb):
-    """Decolonising the University p92: "Notes" set as a paragraph, and note 1
-    runs to 800 characters before note 2."""
     long_note = "On the decolonial turn see " + "Maldonado-Torres, The Decolonial Turn; " * 25
     bodies = ["<p>a<sup>1</sup> b<sup>2</sup> c<sup>3</sup></p>",
               f'<p>Notes</p><ol style="list-style-type: none;"><li>1. {long_note}</li>'

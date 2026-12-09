@@ -1,10 +1,4 @@
-"""Blank leaves must not reach the book as pictures.
-
-The layout pass marks a whole blank page as a figure — reasonably, since there
-is nothing else on it to name the region — and those crops then land in the EPUB
-as full-page images of nothing. On a 518-page scan, 44 of 50 extracted figures
-were blank leaves.
-"""
+"""Which crops count as figures, and how figures are encoded and written."""
 import numpy as np
 from PIL import Image
 from codicology import reading  # where the reading half looks these up
@@ -36,11 +30,6 @@ def test_a_printed_plate_is_a_figure(vtb):
 
 
 def test_the_two_populations_sit_far_apart(vtb, tmp_path):
-    """
-    The threshold is not finely balanced and must not become so. Measured on a
-    real book the blank crops ran to 0.00071 and the real ones from 0.149 — the
-    gap is over two hundred fold, and any cut inside it does the same job.
-    """
     def detail(im):
         from PIL import ImageFilter
         g = im.convert("L")
@@ -55,9 +44,7 @@ def test_the_two_populations_sit_far_apart(vtb, tmp_path):
 
 
 def test_a_dark_but_featureless_page_is_still_blank(vtb):
-    # Tan or shadowed stock is dark in absolute terms; what matters is that it
-    # carries no ink ABOVE its own local background, which is why the measure is
-    # relative. A fixed darkness threshold would call this whole sheet ink.
+    # Tan or shadowed stock is dark in absolute terms; the measure is relative to local background.
     assert vtb.figure_has_content(paper(tone=150)) is False
 
 
@@ -72,23 +59,11 @@ def test_an_unreadable_image_is_kept_for_a_human_to_judge(vtb):
         def convert(self, _mode):
             raise OSError("truncated")
 
-    # Erring toward keeping: a figure wrongly dropped is gone silently, while a
-    # figure wrongly kept is visible and can be removed.
+    # Erring toward keeping: a wrongly dropped figure is gone silently.
     assert vtb.figure_has_content(Broken()) is True
 
 
-# --------------------------------------------------------------------------
-# a page holding nothing is left out of the book
-# --------------------------------------------------------------------------
-
 def test_a_page_with_neither_text_nor_picture_is_droppable(vtb):
-    """
-    The rule the EPUB build applies: emptiness is judged AFTER every fragment
-    the page produced has been assembled, so a page still empty at that point
-    genuinely carries nothing and dropping it cannot lose content. A blank leaf
-    earns its keep in a facsimile PDF, where pagination is the point; in a
-    reflowable book it is an empty screen to swipe past.
-    """
     bodies = ["<p>real text</p>", "", "   ", '<figure><img src="x.jpg"/></figure>',
               "<p>more text</p>"]
     blank = {i for i, b in enumerate(bodies)
@@ -97,34 +72,25 @@ def test_a_page_with_neither_text_nor_picture_is_droppable(vtb):
 
 
 def test_a_page_whose_only_content_is_a_picture_is_kept(vtb):
-    # A full-page plate carries no text at all. Dropping it for that reason
-    # would throw away exactly the pages a reader most wants.
     body = '<figure><img src="plate.jpg" alt="Figure"/></figure>'
-    assert not vtb._strip_tags(body).strip()      # no text whatsoever
-    assert "<img" in body                          # and yet it must survive
+    assert not vtb._strip_tags(body).strip()
+    assert "<img" in body
 
 
 def test_a_caption_orphaned_by_a_dropped_blank_image_keeps_its_page(vtb):
-    # When a blank-page image is skipped its caption is still emitted, so the
-    # page has text and stays — a plate's caption sometimes sits on the facing
-    # blank, and losing it would leave the plate unexplained.
+    # A plate's caption sometimes sits on the facing blank; losing it would leave the plate unexplained.
     body = "<p>Altgeld in 1893, from a photograph</p>"
     assert vtb._strip_tags(body).strip()
 
 
-# --------------------------------------------------------------------------
-# ruled boxes the layout model never segmented
-# --------------------------------------------------------------------------
-
 def _boxed_structure_page(box=(500, 700, 1300, 1050), fill=False, border=True):
-    """A page of text with a ruled box mid-paragraph, as TiHKAL sets structures."""
     import cv2
     img = np.full((2400, 1700), 255, dtype="uint8")
-    for k in range(40):                       # body text above, around and below
+    for k in range(40):
         y = 200 + k * 52
         cv2.rectangle(img, (150, y), (1550, y + 24), 40, -1)
     x0, y0, x1, y1 = box
-    cv2.rectangle(img, (x0 - 10, y0 - 10), (x1 + 10, y1 + 10), 255, -1)  # clear the region
+    cv2.rectangle(img, (x0 - 10, y0 - 10), (x1 + 10, y1 + 10), 255, -1)
     if border:
         cv2.rectangle(img, (x0, y0), (x1, y1), 0, 3)
     if fill:
@@ -139,12 +105,6 @@ def _boxed_structure_page(box=(500, 700, 1300, 1050), fill=False, border=True):
 
 
 def test_a_ruled_box_with_sparse_strokes_is_found(vtb):
-    """
-    The failure this guards: TiHKAL boxes every structure drawing mid-paragraph
-    and the layout pass swallows the region into the text block — no figure, no
-    garbage, nothing. Fifty-five drawings would leave the book without a trace.
-    The drawn border is the signal the layout model ignores.
-    """
     boxes = vtb.find_ruled_boxes(_boxed_structure_page())
     assert len(boxes) == 1
     x0, y0, x1, y1 = boxes[0]
@@ -161,8 +121,6 @@ def test_a_page_of_plain_text_yields_no_boxes(vtb):
 
 
 def test_a_filled_box_is_not_mistaken_for_a_drawing(vtb):
-    # A solid dark panel is a photograph or a print artefact; the Picture label
-    # and its own pipeline handle those. A drawing is hollow by nature.
     assert vtb.find_ruled_boxes(_boxed_structure_page(fill=True)) == []
 
 
@@ -173,18 +131,11 @@ def test_a_region_already_claimed_as_a_figure_is_not_added_twice(vtb):
 
 
 def test_an_unruled_structure_would_not_be_found(vtb):
-    # Honesty about scope: the detector keys on the border. A book that sets
-    # its drawings without rules gets nothing from this — that limitation is
-    # deliberate, because without the border the same test cannot tell a
-    # drawing from the paragraph beside it.
+    # The detector keys on the border; without it a drawing is indistinguishable from the paragraph beside it.
     assert vtb.find_ruled_boxes(_boxed_structure_page(border=False)) == []
 
 
 def test_a_cmyk_plate_can_be_encoded_both_ways(vtb):
-    """After Queer Theory lost a whole 225-page build to one press-ready
-    plate: figures are encoded as JPEG and PNG so the smaller ships, and PNG
-    cannot hold CMYK. JPEG accepts it, so the crash landed on the second
-    encode with the first already done."""
     import io
     from PIL import Image
     cmyk = Image.new("CMYK", (40, 30), (0, 120, 200, 8))
@@ -195,12 +146,9 @@ def test_a_cmyk_plate_can_be_encoded_both_ways(vtb):
 
 
 def test_alpha_is_composited_onto_white_not_dropped(vtb):
-    """The twin crash, on the other encoder: JPEG cannot hold alpha. What
-    hides under a transparent mask is not the page it was drawn for, so the
-    mask is honoured against white rather than discarded."""
     import io
     from PIL import Image
-    img = Image.new("RGBA", (10, 10), (255, 0, 0, 0))     # fully transparent
+    img = Image.new("RGBA", (10, 10), (255, 0, 0, 0))
     out = vtb._encodable(img)
     assert out.mode == "RGB"
     assert out.getpixel((5, 5)) == (255, 255, 255), "transparent must read white"
@@ -216,17 +164,14 @@ def test_an_already_encodable_image_is_passed_through_untouched(vtb):
 
 
 def _flesh(h=120, w=60, seed=3):
-    """A crop of smooth skin, the way a thumb on a blank verso reads."""
     import numpy as np
     skin = np.zeros((h, w, 3), np.uint8)
-    skin[:, :, 0] = 205; skin[:, :, 1] = 150; skin[:, :, 2] = 125   # RGB flesh
+    skin[:, :, 0] = 205; skin[:, :, 1] = 150; skin[:, :, 2] = 125
     rng = np.random.default_rng(seed)
     return np.clip(skin + rng.integers(-12, 12, skin.shape), 0, 255).astype(np.uint8)
 
 
 def test_a_thumb_is_not_a_figure(vtb):
-    """The layout pass boxed a thumb resting on a blank verso as a Picture
-    and the detail test passed it — skin has texture."""
     from PIL import Image
     import numpy as np
     assert vtb.figure_is_a_hand(Image.fromarray(_flesh()))
@@ -236,12 +181,6 @@ def test_a_thumb_is_not_a_figure(vtb):
 
 
 def test_skin_colour_alone_does_not_condemn_a_picture(vtb):
-    """Skin is where this test began and it is not enough on its own. Aged
-    paper sits in the same colour band and a photograph OF PEOPLE is mostly
-    skin by definition: the colour rule alone condemned 488 of the shelf's
-    10,881 figures, including 67 of one book's 71 plates. What a hand lacks
-    is ink — the fine dark structure a map's lines, a halftone's dots and a
-    photograph's detail all leave and smooth flesh does not."""
     import numpy as np
     from PIL import Image
     # a plate printed on tanned stock: skin-coloured ground, fine dark lines
@@ -255,16 +194,11 @@ def test_skin_colour_alone_does_not_condemn_a_picture(vtb):
 
 
 def test_a_blank_leaf_is_not_called_a_hand(vtb):
-    """An absence of ink alone would condemn every blank leaf. That is
-    figure_has_content's business, and it keeps the page rather than
-    discarding it, so the colour condition has to stand too."""
     import numpy as np
     from PIL import Image
     blank = np.full((120, 60, 3), 238, np.uint8)
     assert not vtb.figure_is_a_hand(Image.fromarray(blank))
 
-
-# ── one encoding is not tried when it cannot win ─────────────────────────────
 
 class _Watched:
     """A figure that notes how it was asked to save itself."""
@@ -277,7 +211,6 @@ class _Watched:
 
 
 def _exhaustive(im):
-    """The choice as it was made before: both encodings, the smaller kept."""
     import io
     jb, pb = io.BytesIO(), io.BytesIO()
     im.save(jb, "JPEG", quality=88)
@@ -313,8 +246,6 @@ def test_line_art_is_still_a_png_and_the_same_png(vtb):
 
 
 def test_a_photograph_is_a_jpeg_without_the_slow_png_being_written(vtb):
-    """The optimised PNG took thirteen times as long as a quick one and lost
-    for 5,823 of the shelf's 6,847 figures."""
     watched = _Watched(_photograph())
     got = vtb.encode_figure(watched)
     assert got[1:] == ("jpg", "image/jpeg")
@@ -322,8 +253,6 @@ def test_a_photograph_is_a_jpeg_without_the_slow_png_being_written(vtb):
     assert ("PNG", {"optimize": True}) not in watched.saves
     assert [fmt for fmt, _ in watched.saves] == ["JPEG", "PNG"]
 
-
-# ── figures are encoded off to one side, and named when they are done ────────
 
 class _FigureBackend:
     """Three pages: each a line of prose, then pictures cut from the page."""
@@ -349,9 +278,6 @@ class _FigureBackend:
 
 def test_a_books_figures_come_out_in_order_whatever_order_they_finish(
         vtb, tmp_path, monkeypatch):
-    """A figure's name ends in the encoding it took, which is not known
-    until the encoding is done; the pages are written meanwhile. Nothing of
-    that may show: same names, same order, same bytes as one at a time."""
     import re
     import zipfile
     from PIL import Image

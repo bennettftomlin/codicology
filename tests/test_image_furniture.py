@@ -1,18 +1,4 @@
-"""A picture that recurs down the book is decoration, not a figure.
-
-An Introduction to Cooperation and Mutualism carried the same ornamental band
-eight times — 566x5895, printed down the margin beside the folio numbers,
-2.5MB of a 7MB file. The artwork recovery was right that it was a picture and
-wrong that it was a figure: it is a running head that happens to be drawn
-instead of typeset, and the pipeline has always stripped those.
-
-The rule this file guards is recurrence judged on the PICTURE. The tempting
-cheap version — match on width and height — would be a catastrophe in a field
-manual, where every diagram is drawn to one column width; FM 3-25.150 alone
-carries 365 figures that would collapse into a handful of size classes. The
-last test here is that book in miniature, and it fails loudly if anyone ever
-swaps the fingerprint for a measurement.
-"""
+"""A picture that recurs down the book is decoration, not a figure; recurrence is judged on the picture, not its size."""
 import io
 
 import pytest
@@ -61,8 +47,6 @@ def test_a_unique_picture_is_never_furniture(vtb):
 
 
 def test_a_picture_shown_twice_is_content(vtb):
-    """A chart reproduced for reference in a later chapter is the book saying
-    something, not the page being decorated. Two is not a pattern."""
     art = png(400, 300, diagram(1))
     page_figures = [["images/fig_0000.png"], [], [], ["images/fig_0001.png"]]
     data = {"images/fig_0000.png": art, "images/fig_0001.png": art}
@@ -70,8 +54,6 @@ def test_a_picture_shown_twice_is_content(vtb):
 
 
 def test_three_copies_on_one_page_are_not_furniture(vtb):
-    """Furniture recurs across PAGES. Three copies of a symbol in one table
-    is that page's content, however often it repeats within it."""
     art = png(30, 30, band)
     page_figures = [["images/fig_0000.png", "images/fig_0001.png",
                      "images/fig_0002.png"]]
@@ -80,9 +62,6 @@ def test_three_copies_on_one_page_are_not_furniture(vtb):
 
 
 def test_distinct_diagrams_of_identical_size_all_survive(vtb):
-    """FM 3-25.150 in miniature: 20 different figures, every one drawn to the
-    same column width and height. Matching on dimensions would delete
-    nineteen of them. Nothing here may be touched."""
     page_figures, data = [], {}
     for i in range(20):
         name = f"images/fig_{i:04d}.png"
@@ -94,8 +73,6 @@ def test_distinct_diagrams_of_identical_size_all_survive(vtb):
 
 
 def test_the_ornament_goes_and_the_figures_on_its_pages_stay(vtb):
-    """The mixed page is the real case: a chapter opening carries both the
-    decorative band and a genuine illustration."""
     art = png(60, 600, band)
     page_figures = [["images/fig_0000.png", "images/fig_0001.png"],
                     ["images/fig_0002.png"],

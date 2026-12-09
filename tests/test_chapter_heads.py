@@ -1,21 +1,4 @@
-"""Chapter openings: one rank for all of them, and a contents page when the
-book never printed one.
-
-The layout pass reads each page alone, so it cannot notice that it called
-chapter five an h1 and chapter six an h2 — Principles of Macroeconomics came
-out seven of one and fourteen of the other for the same job. It also splits
-the opening in two, the number in one heading and the title in the next,
-leaving neither able to say what chapter it is.
-
-Rank goes to the SHALLOWEST level the book used, not the commonest. That
-distinction is the whole of test_rank_is_the_shallowest_not_the_commonest:
-taking the mode would have pushed macroeconomics' chapters to h2, level with
-the very titles they own, and the fix would have read as working.
-
-The contents fallback is the other half. That book has no printed contents —
-copyright, preface, chapter one — so the reader was handed 826 navigation
-entries reading "Page 1", "Page 2", "Page 3".
-"""
+"""Chapter openings: one rank for all of them, and a contents page when the book printed none."""
 
 
 def test_split_openings_are_made_whole(vtb):
@@ -31,9 +14,7 @@ def test_split_openings_are_made_whole(vtb):
 
 
 def test_rank_is_the_shallowest_not_the_commonest(vtb):
-    """Macroeconomics in miniature: two chapters as h1, four as h2. The mode
-    is h2 — and h2 is what the chapter TITLES use, so ranking chapters there
-    puts a chapter level with its own subtitle. The shallowest is correct."""
+    """Two chapters as h1, four as h2: the mode is h2, the level the chapter titles use."""
     bodies = ["<h1>Chapter 1</h1><h2>First</h2>",
               "<h1>Chapter 2</h1><h2>Second</h2>",
               "<h2>Chapter 3</h2><h2>Third</h2>",
@@ -48,7 +29,6 @@ def test_rank_is_the_shallowest_not_the_commonest(vtb):
 
 
 def test_a_book_that_already_got_it_right_is_left_alone(vtb):
-    """TiHKAL's openings carry number and title together already."""
     bodies = ["<h2>CHAPTER 1. INVASION</h2><p>(Alice's voice)</p>",
               "<h2>CHAPTER 2. LOURDES</h2><p>One evening.</p>"]
     before = list(bodies)
@@ -66,7 +46,6 @@ def test_roman_numbered_chapters_are_handled(vtb):
 
 
 def test_letters_that_merely_look_roman_are_refused(vtb):
-    """The strict parser is what keeps "CHAPTER IIII" from becoming a number."""
     bodies = ["<h1>Chapter 1</h1><h2>Real</h2>",
               "<h1>CHAPTER IIII</h1><h2>Not a numeral</h2>",
               "<h1>Chapter 2</h1><h2>Also real</h2>"]
@@ -123,9 +102,6 @@ def test_two_chapters_are_too_few_to_call_a_contents(vtb):
 
 
 def test_numbers_that_do_not_climb_are_refused(vtb):
-    """A running head read as a chapter opening, or a back-reference in the
-    prose, breaks the sequence — and a contents that jumps backwards is
-    worse than none."""
     bodies = ["<h1>Chapter 1</h1><h2>One</h2>",
               "<h1>Chapter 7</h1><h2>Seven</h2>",
               "<h1>Chapter 2</h1><h2>Two</h2>",
@@ -140,10 +116,7 @@ def test_a_book_with_no_chapter_headings_yields_nothing(vtb):
     assert vtb.chapter_head_contents(bodies) == []
 
 
-# ── openings the layout ran into the prose ───────────────────────────────────
-
 def _book_with_a_buried_opening():
-    """Chapters 1-3 open cleanly; chapter 2's opening is buried mid-page."""
     return [
         "<h1>Chapter 1</h1><h2>First</h2><p>Prose of one.</p>",
         "<p>The last exercise of chapter one ends here. Chapter 2 The Nature "
@@ -158,7 +131,6 @@ def test_a_buried_opening_is_recovered_as_a_break(vtb):
     vtb.normalize_chapter_heads(bodies)
     assert vtb.promote_missing_chapter_heads(bodies) == 1
     assert "<h1>Chapter 2</h1>" in bodies[1]
-    # the prose either side survives, split into its own paragraphs
     assert "The last exercise of chapter one ends here." in bodies[1]
     assert "The Nature of Money" in bodies[1]
 
@@ -173,8 +145,6 @@ def test_the_recovered_break_completes_the_contents(vtb):
 
 
 def test_a_cross_reference_is_never_promoted(vtb):
-    """A textbook points at its own chapters constantly. "see Chapter 2" in
-    the middle of a sentence must not become a chapter break."""
     bodies = [
         "<h1>Chapter 1</h1><h2>First</h2>"
         "<p>As we will see in Chapter 2 The Nature of Money is subtle.</p>",
@@ -188,7 +158,6 @@ def test_a_cross_reference_is_never_promoted(vtb):
 
 
 def test_a_number_mentioned_twice_in_the_gap_is_left_alone(vtb):
-    """Two candidates and no way to choose: refuse rather than guess."""
     bodies = [
         "<h1>Chapter 1</h1><h2>First</h2>",
         "<p>End of a sentence. Chapter 2 The Nature of Money follows. "
@@ -201,8 +170,6 @@ def test_a_number_mentioned_twice_in_the_gap_is_left_alone(vtb):
 
 
 def test_only_a_hole_in_the_sequence_is_filled(vtb):
-    """A chapter that already has its heading is never promoted a second
-    time, however often its number appears in the prose."""
     bodies = [
         "<h1>Chapter 1</h1><h2>First</h2>",
         "<p>A sentence ends. Chapter 2 Mentioned In Passing here.</p>",
@@ -215,7 +182,6 @@ def test_only_a_hole_in_the_sequence_is_filled(vtb):
 
 
 def test_a_mention_outside_the_gap_pages_is_ignored(vtb):
-    """The opening must lie between the chapters either side of it."""
     bodies = [
         "<h1>Chapter 1</h1><h2>First</h2>",
         "<h1>Chapter 3</h1><h2>Third</h2>",
@@ -227,8 +193,6 @@ def test_a_mention_outside_the_gap_pages_is_ignored(vtb):
 
 
 def test_no_words_are_lost_when_a_break_is_recovered(vtb):
-    """Measured across the promotion alone — the merge before it deliberately
-    adds the separator, and that is tested where it belongs."""
     bodies = _book_with_a_buried_opening()
     vtb.normalize_chapter_heads(bodies)
     before = sorted(w for b in bodies for w in vtb._strip_tags(b).split())
@@ -238,9 +202,6 @@ def test_no_words_are_lost_when_a_break_is_recovered(vtb):
 
 
 def test_a_spelled_out_number_opens_a_chapter_too(vtb):
-    """Two books here count in words. Their openings arrived split — the
-    number in one heading, the title in the next — and neither heading
-    could say on its own what chapter it was."""
     bodies = [
         "<h2>CHAPTER EIGHT</h2><h3>THE GATHERING STORM</h3><p>Ink.</p>",
         "<h2>CHAPTER NINE</h2><h3>THE PRINCE AND THE PAUPER</h3><p>More.</p>",
@@ -251,25 +212,17 @@ def test_a_spelled_out_number_opens_a_chapter_too(vtb):
 
 
 def test_a_merged_opening_still_answers_to_its_running_head(vtb):
-    """The merge and the promotion have to read the same number. When only
-    the merge understood a spelled-out one, every chapter it joined stopped
-    matching the head that named it and stayed off the top of the outline."""
     assert vtb._names_chapter("CHAPTER EIGHT. THE GATHERING STORM",
                               "THE GATHERING STORM")
 
 
 def test_a_title_that_merely_starts_with_a_number_word_is_left_whole(vtb):
-    """A spelled-out number counts only where a designation introduces it."""
     for title in ("One Hundred Years of Solitude", "Three Body Problem",
                   "Nine Inch Nails"):
         assert vtb._bare_title(title) == title
 
 
 def test_a_teen_is_not_read_as_its_first_syllable(vtb):
-    """Alternation takes the first branch that fits, not the longest. With
-    the small numbers leading, fourteen was read as four and "TEEN" was left
-    behind as the chapter's title — renumbering the chapter in the body and
-    in the endnotes alike, which cost the book every one of its note links."""
     for word, value in (("FOURTEEN", 14), ("SIXTEEN", 16), ("SEVENTEEN", 17),
                         ("EIGHTEEN", 18), ("NINETEEN", 19), ("THIRTEEN", 13),
                         ("FIFTEEN", 15), ("TWELVE", 12), ("TEN", 10)):
@@ -280,8 +233,6 @@ def test_a_teen_is_not_read_as_its_first_syllable(vtb):
 
 
 def test_every_chapter_number_survives_the_merge(vtb):
-    """The failure was silent per heading and only visible in aggregate: a
-    renumbered chapter still looks like a chapter."""
     words = ("ONE TWO THREE FOUR FIVE SIX SEVEN EIGHT NINE TEN ELEVEN TWELVE "
              "THIRTEEN FOURTEEN FIFTEEN SIXTEEN SEVENTEEN EIGHTEEN NINETEEN "
              "TWENTY TWENTY-ONE").split()

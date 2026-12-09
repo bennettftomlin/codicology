@@ -1,16 +1,4 @@
-"""A recogniser that stops answering stops the build.
-
-Where There Is No Doctor was built on a day the server behind recognition
-stopped answering after page 119 of 503. Nothing raised. The layout still
-came back and the pictures were still cut out, so 64 pages were kept as
-their drawings alone, cached as readings, and 19,866 words went missing;
-318 more were laid down from the PDF's text as one paragraph each. The
-build said so in a line at the end and the book was installed.
-
-Now a page that comes back without its words, when words were sent to be
-read, is not a reading; and the first such page of a run makes the backend
-prove it can still read before the book goes on.
-"""
+"""A recogniser that stops answering stops the build."""
 import os
 import re
 import zipfile
@@ -29,8 +17,6 @@ LAYER = ("Wash the wound well with soap and boiled water, then cover it "
 
 
 def _picture(i=0):
-    """A drawing, different on every page: one that repeats from page to
-    page is taken for a printer's ornament and dropped."""
     im = Image.new("RGB", (160, 120), "white")
     d = ImageDraw.Draw(im)
     d.ellipse((20, 20, 140 - 9 * i, 100), outline="black", width=4)
@@ -41,7 +27,6 @@ def _picture(i=0):
 
 @pytest.fixture
 def pages(tmp_path):
-    """Six inked pages, each with a text layer; told apart by their ink."""
     def make(n, born_digital=True, layer=LAYER):
         paths = []
         for i in range(n):
@@ -61,10 +46,6 @@ def pages(tmp_path):
 
 
 class Scripted:
-    """A Surya whose every page is scripted: "words", "pictures" (the
-    layout and the pictures, every block of text missing), "plate" (a page
-    that is all picture, read properly) or "nothing". `alive` is whether it
-    can still read the proof page."""
     name = "surya"
     batch_size = 2
     langs = ["en"]
@@ -77,7 +58,7 @@ class Scripted:
     def run_items(self, images):
         out, self.last_unread_blocks = [], []
         for im in images:
-            if im.size == (1400, 500):                     # the proof page
+            if im.size == (1400, 500):  # the proof page
                 out.append([vtb.PageItem(html=f"<p>{' '.join(_TEST_LINES)}</p>")]
                            if self.alive else [])
                 self.last_unread_blocks.append(0 if self.alive else 2)
@@ -99,8 +80,6 @@ class Scripted:
 
 
 def _dying(backend, first_dead):
-    """The server behind `backend` stops the moment page `first_dead` is
-    asked for, and stays stopped: the proof page included."""
     real = backend.run_items
 
     def run_items(images):
@@ -124,8 +103,6 @@ def _page(z, i):
     return z.read(f"EPUB/page_{i:04d}.xhtml").decode()
 
 
-# ── the backend says what came back unread ───────────────────────────────────
-
 def test_surya_counts_the_blocks_that_came_back_with_nothing():
     page = Image.new("RGB", (800, 1000), "white")
     ImageDraw.Draw(page).ellipse((200, 300, 600, 700), fill="black")
@@ -144,8 +121,6 @@ def test_surya_counts_the_blocks_that_came_back_with_nothing():
     backend.run_items([page])
     assert backend.last_unread_blocks == [0], "a plate is not an unread page"
 
-
-# ── the build ────────────────────────────────────────────────────────────────
 
 def test_a_recogniser_that_stops_stops_the_build(tmp_path, pages, capsys):
     paths = pages(6)
@@ -182,9 +157,6 @@ def test_the_next_run_carries_on_from_where_it_stopped(tmp_path, pages):
 
 def test_hard_pages_do_not_stop_a_backend_that_still_reads(tmp_path, pages,
                                                            capsys):
-    """Three pages running without their text, and the proof page reads:
-    the pages are hard, the backend is not dead. Each keeps its pictures,
-    takes its words from its own layer, and is not cached."""
     paths = pages(5)
     cache = str(tmp_path / "c.ocr.gz")
     backend = Scripted(paths, ["words", "pictures", "pictures", "pictures",
@@ -220,8 +192,6 @@ def test_a_scan_keeps_its_pictures_and_says_its_text_is_missing(tmp_path, pages,
 
 def test_a_page_that_is_all_picture_is_a_reading_and_is_kept(tmp_path, pages,
                                                              capsys):
-    """A plate has no words to lose. Nothing was sent to be read, so nothing
-    came back unread, however many words its caption's layer may hold."""
     paths = pages(4)
     cache = str(tmp_path / "c.ocr.gz")
     backend = Scripted(paths, ["words", "plate", "plate", "plate"])
@@ -238,7 +208,6 @@ def test_a_page_that_is_all_picture_is_a_reading_and_is_kept(tmp_path, pages,
 
 
 def test_a_page_read_as_nothing_at_all_asks_the_same_question(tmp_path, pages):
-    """The other shape of a dead server: not even the layout comes back."""
     paths = pages(5, born_digital=False)
     backend = _dying(Scripted(paths, ["words", "nothing", "nothing", "nothing",
                                       "nothing"]), 1)
@@ -249,12 +218,6 @@ def test_a_page_read_as_nothing_at_all_asks_the_same_question(tmp_path, pages):
 
 def test_one_unread_page_is_enough_when_it_is_all_there_is_to_read(tmp_path,
                                                                    pages):
-    """The Knights of Industry has two pages its cache has never held. A
-    rebuild met a server refusing connections, read those two as nothing,
-    dropped one as blank, and so had one page fewer than the book's
-    reviewed corrections were recorded against: all seven were refused.
-    Neither page has a layer worth the name, and there were never going to
-    be three of them."""
     paths = pages(4, born_digital=False, layer=None)
     cache = str(tmp_path / "c.ocr.gz")
     _build(tmp_path, paths[:3], Scripted(paths[:3], ["words"] * 3), cache)
@@ -280,7 +243,6 @@ def test_a_long_run_of_hard_pages_is_asked_about_again(tmp_path, pages):
 
 
 def test_a_run_of_silence_ends_with_a_page_that_reads(tmp_path, pages):
-    """Two, a good page, then two more: two runs, each asked about once."""
     paths = pages(6)
     backend = Scripted(paths, ["words", "pictures", "pictures", "words",
                                "pictures", "pictures"])

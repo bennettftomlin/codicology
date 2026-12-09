@@ -1,15 +1,4 @@
-"""Where a word stands on its page, for any page.
-
-The contract (adjudicate.py, "where a word stands on its page"): a dispute
-is addressed in the token stream tokens() makes of the page's reader text,
-and the appliers find it again through page_words(), which makes the SAME
-stream from the xhtml and keeps, for each token, the span of markup it was
-read from. One tokeniser on both sides is the point.
-
-Checked on generated pages, under both generations of the word pattern
-(tokens_as(None): the Latin-1 pattern of decisions files made before
-TOKENS=2; tokens_as(2): any script).
-"""
+"""Where a word stands on its page: tokens() addresses it, page_words() finds it again, under both word patterns."""
 import html
 import re
 import unicodedata
@@ -56,9 +45,6 @@ def test_page_words_makes_the_same_stream_as_tokens(gen, body):
 @pytest.mark.parametrize("gen", GENERATIONS)
 @given(body=page_body())
 def test_each_word_points_at_its_own_markup(gen, body):
-    """A word's offset in the folded text reads the word; its span of the
-    body, where it has one, holds no markup, reads back as exactly that
-    word, and spans and offsets stand in page order without overlapping."""
     with adj.tokens_as(gen):
         folded, words = adj.page_words(body)
         last_at, last_hi = -1, 0
@@ -104,10 +90,6 @@ def test_hard_view_lines_up_with_the_folded_text(gen, body):
 
 @given(body=page_body())
 def test_the_old_pattern_only_cuts_words_the_new_one_reads_whole(body):
-    """The documented difference between the generations: the Latin-1
-    pattern stops at a letter outside Latin-1, so each of its tokens is a
-    piece of one any-script token (or that whole token), and on a page
-    whose letters are all Latin-1 the two agree."""
     folded = adj.fold_text(reader_text(body))
     with adj.tokens_as(None):
         old = [(m.start(), m.end()) for m in adj.WORD.finditer(folded)]
@@ -134,9 +116,6 @@ def test_what_the_old_pattern_makes_of_greek_and_macrons():
 
 @given(body=page_body(breaks=False))
 def test_nfc_and_nfd_read_as_the_same_words_under_any_script(body):
-    """fold_text promises nothing about normalisation ("nothing else
-    touches the words"), so an NFD page's tokens are NFD — but there must
-    be the same words, one for one, and they fold the same."""
     text = reader_text(body)
     nfc = unicodedata.normalize("NFC", text)
     nfd = unicodedata.normalize("NFD", text)

@@ -1,21 +1,6 @@
-"""A page's blocks kept in step with the string a pass rewrote
-(model.sync_page, sync_pages, Page.cut), checked on generated pages.
-
-The rules, from model.py:
-  - after sync_page(page, s), page.render() == s, whatever s is;
-  - a block keeps its kind and label; its markup becomes what the pass made
-    of it, and no block is cut inside an element (where s is whole markup);
-  - a change that straddles a boundary goes to the earlier block and is
-    counted; a change that straddles none is a fact, not a judgement;
-  - Page.cut(a, b) renders as old[:a] + old[b:], drops a block wholly inside
-    the span with its label, and never passes a label to another's text.
-
-Each generated page is a list of blocks made from a small model (a paragraph,
-a heading, a list, a table, a figure, a rule…) whose every word-bearing block
-carries a word of its own, so that which block is which can be told from
-the text alone. Edits are made on that model and the page re-rendered: the
-expected markup of every block is known without asking the carrying.
-"""
+"""model.sync_page, sync_pages and Page.cut on generated pages. Every
+word-bearing block carries a word of its own, so which block is which is a
+fact of the text, and each edit's right outcome is known."""
 from __future__ import annotations
 
 import copy
@@ -28,8 +13,6 @@ from hypothesis import HealthCheck, assume, given, note, settings, strategies as
 
 from codicology.model import Block, Page, sync_page, sync_pages
 
-
-# ── words ────────────────────────────────────────────────────────────────────
 
 PLAIN = ["the", "a", "of", "and", "said", "books", "kept", "clerk", "river",
          "word,", "end.", "“quoted”", "it’s", "1904", "p.", "—", "§3",
@@ -72,11 +55,8 @@ def render_content(c) -> str:
     return " ".join(render_piece(p) for p in c)
 
 
-# ── blocks ───────────────────────────────────────────────────────────────────
-#
 # A block spec: {"kind", "attrs", "contents": [content, ...], "ws": trailing
-# white space}. A content is a list of pieces; every word-bearing block's
-# first content holds its own word "uN".
+# white space}; a word-bearing block's first content holds its own word "uN".
 
 KINDS = ["p", "p", "p", "h2", "ul", "table", "figure", "blockquote", "hr",
          "img", "loose", "empty"]
@@ -210,8 +190,6 @@ def distinct(specs) -> bool:
     return len(hs) == len(set(hs))
 
 
-# ── edits inside one block ───────────────────────────────────────────────────
-
 @st.composite
 def inner_edit(draw, spec, simple=False):
     """The block, edited within itself: a word changed, put in or taken out,
@@ -264,8 +242,6 @@ def inner_edit(draw, spec, simple=False):
     return s
 
 
-# ── the rules ────────────────────────────────────────────────────────────────
-
 @given(page_specs(), st.data())
 def test_a_page_renders_as_any_string_it_is_carried_to(specs, data):
     """Whatever a pass makes of the page, well-formed or not, the page then
@@ -300,11 +276,8 @@ def test_a_span_cut_from_well_formed_markup_leaves_every_block_whole(specs, data
         assert well_formed(blk.html), (blk.label, blk.html)
 
 
-# ── edits whose right outcome is known ───────────────────────────────────────
-#
-# Each scenario draws a page and an edit of it, and gives back the page's
-# specs, what every block should then hold (label, markup), and how many
-# boundaries the edit really straddles.
+# Each scenario gives back the page's specs, what every block should then hold
+# (label, markup), and how many boundaries the edit really straddles.
 
 def _want(specs, empty=()):
     return [(f"L{i}", "" if i in empty else render_block(s)) for i, s in enumerate(specs)]
@@ -312,8 +285,7 @@ def _want(specs, empty=()):
 
 @st.composite
 def edits_inside_blocks(draw, simple=False):
-    """Any number of blocks edited, each within itself: a pass that sets the
-    quotes or the case of a page touches every block."""
+    """Any number of blocks edited, each within itself."""
     specs = draw(page_specs(simple=simple))
     which = draw(st.sets(st.integers(0, len(specs) - 1), min_size=1))
     new = [draw(inner_edit(s, simple)) if i in which else s for i, s in enumerate(specs)]
@@ -333,8 +305,7 @@ def edit_inside_one_block(draw, simple=False):
 
 @st.composite
 def one_block_deleted(draw, simple=False):
-    """A block's markup taken out whole (a running head stripped): it is
-    left empty, with its label, and the rest keep theirs."""
+    """A block's markup taken out whole: it is left empty, with its label."""
     specs = draw(page_specs(min_size=2, simple=simple))
     assume(distinct(specs))
     k = draw(st.integers(0, len(specs) - 1))
@@ -406,12 +377,8 @@ SCENARIOS = {
     "paragraph split": paragraph_split(),
 }
 
-# Pages of paragraphs, headings and rules whose every block opens on a word
-# of its own, edited in their words only: the carrying is right on these
-# today, and they hold it there (the full scenarios above find where it is
-# not; see test_page_sync_findings.py). Not yet here: a block cut while its
-# neighbours are edited, which can still pass a block's words to the one
-# before it (counted as straddled).
+# Blocks that each open on a word of their own, edited in their words only:
+# here the carrying must be exactly right.
 SIMPLE = {
     "edits inside blocks": edits_inside_blocks(simple=True),
     "one block deleted": one_block_deleted(simple=True),
@@ -533,7 +500,6 @@ def test_carrying_agrees_with_cutting_where_whole_blocks_go(specs, data):
     sync_page(page, new)
     assert [(b.label, b.html) for b in page.blocks if b.html] == \
         [(b.label, b.html) for b in cut.blocks if b.html]
-
 
 
 @given(page_specs(), st.data())

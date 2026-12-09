@@ -1,17 +1,4 @@
-"""Citations bound to the bibliography, driven from the bibliography.
-
-The design constraint everything here tests: the prose is never searched for
-anything SHAPED like a citation, only for the specific names and years the
-bibliography holds. "New York: Harper, 1933" was the failure of the shaped
-approach — it is exactly (Capitalised Year) — and here it can never bind
-because no author is called New. The junk is not filtered; it is never a
-candidate.
-
-The second constraint is the word-preservation rule. This is the only linker
-that rewrites inside running sentences rather than replacing an isolated
-superscript, so every edited page must read back word-for-word identical, and
-a page that does not is reverted whole.
-"""
+"""Citations bound to the bibliography, driven from it: the prose is searched only for the names and years it holds."""
 
 
 def ad_book():
@@ -87,12 +74,9 @@ def test_a_year_in_a_dropped_page_is_left_alone(vtb):
     assert st["authordate"] == 0
 
 
-# ── Chicago short-form, in notes ─────────────────────────────────────────────
-
 def chicago_book():
     return [
-        # a note paragraph (id says so) and a PROSE paragraph mentioning the
-        # same title: only the note may bind
+        # a note paragraph and a prose paragraph with the same title: only the note binds
         '<p id="note-g0-1"><sup>1</sup> In Bromfield, <i>The Farm</i>, '
         "p. 51, the point is made.</p>"
         "<p>Everyone remembers reading <i>The Farm</i> at school.</p>",
@@ -114,8 +98,6 @@ def test_a_note_citation_binds_and_a_prose_mention_does_not(vtb):
 
 
 def test_an_authorless_entry_inherits_the_surname_above(vtb):
-    """Chicago sets a second work by the same hand with no author repeated.
-    A note citing "Bromfield, Watching the World Go By" must reach it."""
     bodies = ['<p id="note-g0-1"><sup>1</sup> Bromfield, <i>Watching the '
               "World Go By</i>, p. 9.</p>"] + chicago_book()[1:]
     st = vtb.link_citations(bodies, dropped=set())
@@ -142,8 +124,6 @@ def test_a_title_matching_two_entries_binds_neither(vtb):
 
 
 def test_the_surname_must_stand_near_the_title(vtb):
-    """An italic title with no author nearby is a mention, not a short-form
-    citation, even inside a note."""
     bodies = ['<p id="note-g0-1"><sup>1</sup> On this see <i>The Farm</i> '
               "generally.</p>"] + chicago_book()[1:]
     assert vtb.link_citations(bodies, dropped=set())["chicago"] == 0
@@ -158,8 +138,6 @@ def test_no_anchor_is_ever_nested(vtb):
 
 
 def test_a_field_manual_references_appendix_binds_nothing(vtb):
-    """FM 3-06 parses a References appendix; with no author-date citations
-    and no note short-forms, entries alone must produce zero links."""
     bodies = ["<p>Doctrine described plainly, no citations.</p>",
               "<h1>References</h1>"
               "<p>Glenn, R. (2002) <i>Urban Combat</i>.</p>"]
@@ -169,8 +147,6 @@ def test_a_field_manual_references_appendix_binds_nothing(vtb):
 
 
 def bare_year_book():
-    """Anthropology's World sets its years bare, after the author block,
-    where another book parenthesises them."""
     return [
         "<p>The point was made earlier (Hannerz 1992a: ix) and taken up "
         "again by Collins (1976). Abrahams (1964) had said as much.</p>",
@@ -193,10 +169,6 @@ def test_a_bare_year_after_the_author_binds_its_citations(vtb):
 
 
 def test_the_year_that_names_the_entry_beats_one_buried_in_a_title(vtb):
-    """Collins is a 1976 paper reprinted in a volume of 1974 proceedings.
-    The year is taken from the author block, not from the first four digits
-    in the entry — and notably the parenthesised rule would have taken the
-    wrong one here."""
     bib = vtb.parse_bibliography(bare_year_book())
     collins = [e for e in bib["entries"] if "Collins" in e["surnames"]][0]
     assert collins["years"] == {"1976"}
@@ -212,8 +184,6 @@ def test_an_editor_marker_does_not_hide_the_year(vtb):
 
 
 def test_the_period_form_is_read_too(vtb):
-    """Shadow Libraries writes "Amani, B. 2013." where Anthropology's World
-    writes "Abrahams, Roger D., 1964,"."""
     bib = vtb.parse_bibliography([
         "<p>Prose citing Amani (2013).</p>",
         "<h1>References</h1>"
@@ -223,19 +193,12 @@ def test_the_period_form_is_read_too(vtb):
 
 
 def test_a_parenthesised_bibliography_is_untouched(vtb):
-    """The top-up only fires where no year was found, so the style that
-    already worked keeps the exact keys it had."""
     bib = vtb.parse_bibliography(ad_book())
     assert {tuple(sorted(e["years"])) for e in bib["entries"]} == {
         ("2019a",), ("2019",), ("2015",)}
 
 
 def test_the_longer_year_wins_and_every_process_agrees():
-    """An entry that cross-refers to its volume carries two parenthesised
-    years, and a citation of the one matches the other from the same place.
-    The longer is the citation, in every process: the choice used to follow
-    the order a set of strings listed the years in, which Python changes
-    from one process to the next (Theories of Social Capital, p38 and p220)."""
     import os, subprocess, sys
     script = (
         "from codicology import pipeline as P\n"

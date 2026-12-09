@@ -1,39 +1,14 @@
-"""Inline content the layout model left outside the block it belongs to.
-
-Chinese Communism's notes section arrives as
-
-    <p>53.</p><i>Ibid.</i>, p. 51.<p>54.</p><i>Ibid.</i>, p. 53.
-
-— each entry's NUMBER closed as a paragraph of its own, the entry's text
-left loose beside it. Nothing is lost to the reader, but the text belongs to
-no block, which is not valid XHTML and is invisible to every pattern that
-reads a note entry: they all anchor the number to a block's opening. Nine
-entries were unreadable and the markers pointing at them stayed plain.
-
-The repair is structural and knows nothing about notes — inline content
-between two blocks belongs to the block before it — and the seam carries a
-space, for the same reason _strip_tags puts one there: a closed block is a
-word boundary, and without it the number runs into its own note.
-
-Measured over 123,377 cached blocks: 137 change, in 11 books, and most of
-those are running heads that never reach the body anyway.
-"""
+"""Inline content the layout model left outside any block, joined to the block before it."""
 import pytest
 
 
-# ── it has to reach a warm rebuild, or it reaches no book at all ────────────
-
 def test_the_repair_reaches_a_fragment_that_came_from_the_cache(vtb):
-    """The cache stores fragments already converted, so a warm rebuild never
-    passes back through _to_xhtml. The first version of this fix lived only
-    there; eleven books were rebuilt and every one came back identical."""
     item = vtb.PageItem(html='<p>53.</p><i>Ibid.</i>, p. 51.')
     assert vtb.refold_cached_fragments([item])[0].html \
         == '<p>53. <i>Ibid.</i>, p. 51.</p>'
 
 
 def test_a_fragment_that_needs_nothing_is_not_reparsed(vtb):
-    # the cheap test is what keeps this off 123,240 sound fragments
     for html in ("<p>one</p><p>two</p>", "<p>x</p><hr/>",
                  "<figure><img src=\"f.jpg\"/></figure>"):
         assert not vtb._CLOSED_EARLY.search(html), html
@@ -42,7 +17,6 @@ def test_a_fragment_that_needs_nothing_is_not_reparsed(vtb):
 def test_a_note_whose_number_closed_without_it_is_made_whole(vtb):
     out = vtb._to_xhtml('<p>53.</p><i>Ibid.</i>, p. 51.')
     assert out == '<p>53. <i>Ibid.</i>, p. 51.</p>'
-    # and is now a note entry, which is the whole point
     assert vtb.NOTE_ENTRY_PLAIN.match(out)
 
 
@@ -65,16 +39,12 @@ def test_loose_text_with_no_markup_of_its_own_is_taken_too(vtb):
     assert vtb._to_xhtml("<p>a</p>tail text") == "<p>a tail text</p>"
 
 
-# ── what it must never cross ─────────────────────────────────────────────────
-
 def test_two_paragraphs_stay_two_paragraphs(vtb):
     assert vtb._to_xhtml("<p>one</p><p>two</p>") == "<p>one</p><p>two</p>"
 
 
 def test_a_rule_ends_the_run(vtb):
-    # <p>…</p><hr/> is the commonest shape of all in the caches; folding a
-    # footnote rule into the paragraph above it would erase the boundary the
-    # footnote linker keys on.
+    # <p>…</p><hr/> is the commonest shape; folding the footnote rule into the paragraph would erase the boundary the footnote linker keys on.
     assert vtb._to_xhtml("<p>DEPARTMENT OF THE ARMY</p><hr/>") \
         == "<p>DEPARTMENT OF THE ARMY</p><hr/>"
 
@@ -111,8 +81,6 @@ def test_the_entries_then_parse_as_a_group(vtb):
     assert stats["linked"] == 3 and stats["unlinked"] == 0
 
 
-# ── running text that no block came before ──────────────────────────────────
-
 @pytest.mark.parametrize("fragment, wrapped", [
     ("<b>Keep Your Hands Clean</b>", "<p><b>Keep Your Hands Clean</b></p>"),
     ("<b>Consumption</b> (See Tuberculosis)",
@@ -122,11 +90,6 @@ def test_the_entries_then_parse_as_a_group(vtb):
     ("Figure 7 <i>(continued)</i>", "<p>Figure 7 <i>(continued)</i></p>"),
 ])
 def test_a_fragment_with_no_block_in_it_is_a_paragraph(vtb, fragment, wrapped):
-    """A block the layout calls a heading often comes back as a bare <b>:
-    871 of the 921 fragments in the shelf's caches that hold no block. Each
-    went into its page as it came, with nothing between it and the next, so
-    an index read "Consumption (See Tuberculosis)Contact dermatitis, 204"
-    and a dosage ran on from the warning before it."""
     assert vtb._to_xhtml(fragment) == wrapped
     assert vtb.refold_cached_fragments([vtb.PageItem(html=fragment)])[0].html \
         == wrapped, "and a warm rebuild gets it too"

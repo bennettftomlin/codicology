@@ -1,10 +1,4 @@
-"""A page's fractions are of what the page draws; the PDF's coordinates are
-of its user space. Where the crop box does not start at the media box's
-corner the two disagree, and on 8,844 pages of 42 books on the shelf it does
-not: a publisher's trim set 21 to 60 points in. The table check asked the
-PDF for the text of a region a tenth of the page from the table it was
-checking, and boxes found in the PDF were placed as far off.
-"""
+"""A page's fractions are of what the page draws; the PDF's coordinates are of its user space."""
 import json
 
 import pytest
@@ -13,8 +7,6 @@ pymupdf = pytest.importorskip("pymupdf")
 
 
 def _trimmed(tmp_path, at=(46, 23), size=(383, 609), media=(475, 655)):
-    """A page whose crop box starts `at` points in from its media box, with a
-    table of figures set near its top and prose near its foot."""
     doc = pymupdf.open()
     page = doc.new_page(width=media[0], height=media[1])
     x0, y0 = at
@@ -53,8 +45,6 @@ def test_a_box_goes_there_and_back(vtb, tmp_path):
 
 
 def test_the_text_of_a_box_is_the_text_in_that_box(vtb, tmp_path):
-    """Asked for the table's region, the PDF gives the table and not a strip
-    of margin and half a row."""
     _, page_path = _trimmed(tmp_path)
     text_in = vtb._typeset_text_in(page_path)
     table = text_in((0.08, 0.06, 0.55, 0.17))
@@ -81,7 +71,7 @@ def test_a_short_table_is_found_on_a_trimmed_page(vtb, tmp_path):
                              "<tr><td>1991</td><td>4,455</td><td>3,912</td></tr>"
                              "<tr><td>1992</td><td>4,630</td><td>4,003</td></tr></table>", box=box)
     short = full._replace(html="<table><tr><td>1990</td><td>4,210</td></tr></table>")
-    from codicology import figures      # where tables_short_of_figures reads it
+    from codicology import figures
     vtb_min = figures.TABLE_MIN_FIGURES
     try:
         figures.TABLE_MIN_FIGURES = 6

@@ -1,24 +1,4 @@
-"""Pages bound into one flow and taken apart again (binding.bind, unbind,
-plan_files), checked on generated pages.
-
-The rules, from binding.py:
-  - unbind() of what bind() made gives back the pages it was given (the
-    build refuses to bind a book where it does not: same_pages);
-  - every page's start is marked, and a page's mark never stands inside a
-    word: where the paper ran out inside one, the page begins after it;
-  - a paragraph that runs over the page is one paragraph, with the turn
-    marked inside it; taken apart, it is the two paragraphs it was;
-  - the bound file is well-formed (the build refuses a book where it is
-    not) and has one name on one thing;
-  - plan_files never begins a file inside a paragraph bind() would join.
-
-Pages are made from a small model of what the build writes: a printed page
-number at the head, paragraphs (prose that may stop mid-sentence, a word
-broken at the foot, a compound broken at its hyphen, a dash), headings,
-lists, figures and tables, a blank leaf, loose text, a rule and footnotes at
-the foot; and edge cases (an empty page, a page that is only a figure, a
-page that opens with a heading).
-"""
+"""Pages bound into one flow and taken apart again, checked on generated pages."""
 from __future__ import annotations
 
 import re
@@ -178,8 +158,6 @@ def letter(ch: str) -> bool:
     return ch.isalnum() or ch in "́̈"
 
 
-# ── the rules ────────────────────────────────────────────────────────────────
-
 @given(book(), st.booleans())
 def test_the_pages_come_apart_as_they_went_in(pages, with_words):
     words = B.book_words(b for _, b in pages) if with_words else None
@@ -239,9 +217,6 @@ def test_a_compound_broken_at_its_hyphen_is_marked_after_the_whole_word(pages):
 
 @given(st.integers(0, 40), st.data())
 def test_a_paragraph_run_over_the_page_is_one_and_comes_apart_as_two(start, data):
-    """A paragraph of prose that stops mid-sentence on a small word, and a
-    page that takes it up with a small one: one paragraph bound, with the
-    turn marked in it, and the two paragraphs again taken apart."""
     a = data.draw(prose(B.PROSE_WORDS, 20, start="upper")) + " " + \
         data.draw(st.sampled_from(["the", "and", "were", "of"]))
     b = data.draw(st.sampled_from(["the", "striking", "river"])) + " " + \
@@ -273,8 +248,6 @@ def test_a_file_never_begins_inside_a_paragraph_bind_would_join(pages, most, dat
 
 @given(book(min_pages=2, max_pages=8), st.data())
 def test_bound_by_files_the_pages_still_come_apart(pages, data):
-    """As bind_epub does it: the pages planned into files, each file bound
-    and checked; then page_bodies' union of every file's pages."""
     files = B.plan_files(pages, set(), most=data.draw(st.integers(1, 5)))
     words = B.book_words(b for _, b in pages)
     back = [pg for f in files for pg in B.unbind(B.bind(f, words))]
@@ -283,8 +256,6 @@ def test_bound_by_files_the_pages_still_come_apart(pages, data):
 
 @given(book())
 def test_binding_what_was_taken_apart_binds_it_the_same(pages):
-    """rebind_epub: a bound flow taken apart and bound again is the same
-    flow, so a book bound by today's rules is left as it is."""
     words = B.book_words(b for _, b in pages)
     flow = B.bind(pages, words)
     assert B.bind(B.unbind(flow), words) == flow
@@ -295,8 +266,6 @@ def test_binding_what_was_taken_apart_binds_it_the_same(pages):
                    "(<i>manu-</i> | <i>facturing</i>); see test_binding_findings.py")
 @given(st.data())
 def test_a_word_broken_at_the_foot_is_one_word_however_it_is_set(data):
-    """ "manu-" | "facturing" is "manufacturing", with the page's mark after
-    it, whether or not the word is set in italic."""
     first, rest = data.draw(st.sampled_from([("manu", "facturing"), ("con", "centration"),
                                              ("pharma", "ceuticals")]))
     wrap_a, wrap_b = data.draw(st.sampled_from([("", ""), ("i", "i"), ("i", ""), ("", "i"),
@@ -312,10 +281,7 @@ def test_a_word_broken_at_the_foot_is_one_word_however_it_is_set(data):
     assert first + rest in text, text
 
 
-# ── a whole book, written and bound ──────────────────────────────────────────
-
 def _write(tmp_path, pages, toc):
-    """A book written the way build_epub writes one (as tests/test_binding)."""
     from ebooklib import epub
     from codicology import pipeline as P
     P._restrict_page_list_to_pagebreaks()
@@ -341,8 +307,6 @@ def _write(tmp_path, pages, toc):
 
 @given(book(min_pages=1, max_pages=7), st.data())
 def test_a_book_bound_and_unbound_has_the_pages_it_had(tmp_path_factory, pages, data):
-    """bind_epub: "page_bodies() of the result is page_bodies() of what it
-    was given"; and unbind_epub gives the book back a file to a page."""
     for _, body in pages:
         # (ebooklib will not write a page with no element in it)
         assume(well_formed(body) and re.search(r"<(?:p|h2|figure|ul|table)\b", body))

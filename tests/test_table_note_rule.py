@@ -1,12 +1,4 @@
-"""A table's own notes are not the page's feet.
-
-The Modern Corporation and Private Property sets a table, its notes straight
-under it, and the page's prose going on below them, with the page's own
-footnotes at the foot. The layout calls both kinds of note Footnote. The rule
-the build draws above a page's labelled feet went above the table's notes, so
-the table lost its notes and the prose under them was taken for the foot:
-neither the table's calls nor the page's linked.
-"""
+"""A table's own notes are not the page's feet."""
 from codicology.model import PageItem
 from codicology.notes import link_footnotes
 from codicology.reading import _table_note
@@ -30,8 +22,6 @@ def test_a_footnote_under_a_table_with_prose_after_it_is_the_tables():
 
 
 def test_notes_at_the_foot_under_a_table_that_calls_none_are_the_pages():
-    """With nothing after them they may be either; where the table holds no
-    call of the first, they stay the page's feet, as they always were."""
     plain = PageItem(html="<table><tr><td>Business wealth</td><td>38.0%</td></tr></table>",
                      label="Table")
     items = [PROSE, plain, TABLE_NOTE, FOOT]
@@ -50,8 +40,6 @@ def test_the_run_under_a_table_is_the_tables_whole():
 
 
 def test_with_the_rule_above_the_pages_feet_both_kinds_link():
-    """The page as it is now rendered: table, its note, prose, the rule, the
-    page's foot."""
     body = (PROSE.html.replace("16", "15") + TABLE.html + TABLE_NOTE.html + PROSE.html
             + "<hr/>" + FOOT.html.replace("16", "15") + FOOT.html)
     bodies = [body]
@@ -62,8 +50,6 @@ def test_with_the_rule_above_the_pages_feet_both_kinds_link():
 
 
 def test_a_tables_note_marked_with_a_symbol_links():
-    """The Horn of Africa p46: the asterisk after a cell, and its note straight
-    under the table, with the page's prose going on below."""
     body = ("<table><tr><td>Eritrea</td><td>The Democratic Movement for the Liberation "
             "of Kunama (DMLK).*</td></tr></table>"
             "<p>*On the basis of the casualty threshold, these are not civil wars.</p>"
@@ -85,8 +71,6 @@ def test_a_symbol_used_elsewhere_on_the_page_is_left_alone():
 
 
 def test_a_tables_notes_at_the_foot_are_its_own_when_it_holds_the_call():
-    """The Modern Corporation p106: Table VII, then its notes to the end of the
-    page. The table holds the call of the first note."""
     table = PageItem(html="<table><tr><td>1901</td><td>8,300<sup>1</sup></td></tr></table>",
                      label="Table")
     note = PageItem(html="<p><sup>1</sup> The Growth and Development of the Pennsylvania "
@@ -97,8 +81,6 @@ def test_a_tables_notes_at_the_foot_are_its_own_when_it_holds_the_call():
 
 
 def test_a_tables_notes_may_mix_a_symbol_on_its_title_with_numbers():
-    """The Modern Corporation, Appendix I: an asterisk on the table's title,
-    then numbered notes to its columns."""
     body = ("<p>APPENDIX I: Stock Sales Made by Public Utilities to Customers *<br/>"
             "(1914-1929)</p>"
             "<table><tr><th>Year</th><th>Companies<sup>1</sup></th>"
@@ -114,8 +96,6 @@ def test_a_tables_notes_may_mix_a_symbol_on_its_title_with_numbers():
 
 
 def test_a_pages_feet_set_as_a_list_get_their_rule_and_link():
-    """Disturbing Times p20: the feet are a ListGroup, items "16 Teresa
-    Watanabe…", under prose that raises 16 to 18."""
     from codicology.reading import _list_feet
     prose = PageItem(html="<p>Debates over textbooks.<sup>16</sup> The author resigned."
                           "<sup>17</sup> Litmus tests.<sup>18</sup></p>", label="Text")
@@ -139,7 +119,6 @@ def test_a_numbered_list_ending_a_page_is_not_its_feet():
 
 
 def test_a_chapters_endnotes_under_their_head_are_not_feet():
-    """Gramsci on Tahrir p247: "Chapter 4", then its notes as a list."""
     from codicology.reading import _list_feet
     notes = PageItem(html="<p>3. Ibid.<sup>2</sup></p>", label="Text")
     head = PageItem(html="<h2>Chapter 4</h2>", label="SectionHeader")
