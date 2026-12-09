@@ -19,6 +19,8 @@ expected markup of every block is known without asking the carrying.
 from __future__ import annotations
 
 import copy
+import difflib
+import re
 import xml.etree.ElementTree as ET
 
 import pytest
@@ -173,11 +175,32 @@ def well_formed(markup: str) -> bool:
 
 
 def apart(specs, new) -> bool:
-    """No block edited into the markup another block had: which is which is
-    still a fact of the text."""
+    """No block edited into the markup another block had, and nothing one
+    block loses put into another (a diff cannot tell that from a move): which
+    is which is still a fact of the text."""
     old = [render_block(s).strip() for s in specs]
-    return all(render_block(b).strip() not in old[:i] + old[i + 1:]
-               for i, b in enumerate(new) if render_block(b).strip())
+    if not all(render_block(b).strip() not in old[:i] + old[i + 1:]
+               for i, b in enumerate(new) if render_block(b).strip()):
+        return False
+    lost, gained = [], []
+    for s, b in zip(specs, new):
+        a, z = _tokens(render_block(s)), _tokens(render_block(b))
+        ops = difflib.SequenceMatcher(None, a, z, autojunk=False).get_opcodes()
+        lost.append([a[i1:i2] for tag, i1, i2, _, _ in ops if tag != "equal"])
+        gained.append([z[j1:j2] for tag, _, _, j1, j2 in ops if tag != "equal"])
+    return not any(_share_a_run(x, y)
+                   for i, xs in enumerate(lost) for x in xs
+                   for j, ys in enumerate(gained) if j != i for y in ys)
+
+
+def _tokens(html: str) -> list:
+    return re.findall(r"<[^>]+>|[^\s<]+", html)
+
+
+def _share_a_run(x: list, y: list) -> bool:
+    """Whether two token runs have two or more tokens in a row in common."""
+    pairs = {tuple(x[k:k + 2]) for k in range(len(x) - 1)}
+    return any(tuple(y[k:k + 2]) in pairs for k in range(len(y) - 1))
 
 
 def distinct(specs) -> bool:

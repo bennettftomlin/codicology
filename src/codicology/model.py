@@ -138,7 +138,6 @@ def _carry(old: str, new: str, cuts: "list[int]") -> "tuple[list[int], int]":
     """Where each cut in `old` lands in `new`, and how many fell inside a
     change rather than between unchanged text."""
     import bisect
-    import difflib
     if old == new:
         return list(cuts), 0
     # The unchanged ends are backed off to where a tag opens, so the middle
@@ -177,34 +176,182 @@ def _carry(old: str, new: str, cuts: "list[int]") -> "tuple[list[int], int]":
     # Tags match by name, ignoring attributes, so a retag next to a deletion
     # is not one change across the boundary.
     k_old, k_new = [_key(t) for t in t_old], [_key(t) for t in t_new]
-    ops = difflib.SequenceMatcher(None, k_old, k_new, autojunk=False).get_opcodes()
+    ops = _anchored_opcodes(k_old, k_new)
+
+    def doubtful(a, b) -> bool:
+        # A tag matched by name whose markup changed, beside a deleted or
+        # inserted tag of the same name: either could be the one kept.
+        for eq, other, at_end in ((a, b, True), (b, a, False)):
+            if eq[0] != "equal" or other[0] == "equal":
+                continue
+            _, i1, i2, j1, j2 = eq
+            oi, oj = (i2 - 1, j2 - 1) if at_end else (i1, j1)
+            if t_old[oi] == t_new[oj]:
+                continue
+            _, k1, k2, l1, l2 = other
+            near = ([k_old[k1 if at_end else k2 - 1]] if k2 > k1 else []) + \
+                   ([k_new[l1 if at_end else l2 - 1]] if l2 > l1 else [])
+            if k_old[oi] in near:
+                return True
+        return False
+
     out, straddled = [], 0
     for c in cuts:
-        if c <= head:
+        if c < head:
             out.append(c)
-        elif c >= len(old) - tail:
+        elif c > len(old) - tail:
             out.append(c + len(new) - len(old))
         else:
             m = c - head
             t = bisect.bisect_right(s_old, m) - 1      # the token m stands in
             inner = m - s_old[t]
-            for tag, i1, i2, j1, j2 in ops:
+            for n, (tag, i1, i2, j1, j2) in enumerate(ops):
                 if (i1 <= t < i2) if inner else (i1 <= t <= i2):
                     if tag == "equal" and t < i2:
                         out.append(head + s_new[j1 + (t - i1)] + inner)
                     elif t == i1 and inner == 0:
                         out.append(head + s_new[j1])
                     elif t == i2 and inner == 0:
-                        out.append(head + s_new[j2])
+                        # an element the change opens and leaves open belongs
+                        # with the block it closes in
+                        u = _first_unclosed(t_new[j1:j2]) if tag != "equal" else None
+                        out.append(head + s_new[j1 + u if u is not None else j2])
+                        if n + 1 < len(ops) and doubtful(ops[n], ops[n + 1]):
+                            straddled += 1
                     else:                       # inside a change: to the earlier block
                         out.append(head + s_new[j2])
                         straddled += 1
                     break
             else:
                 out.append(head + len(mid_new))
+            # text put in exactly at a boundary could end one block or open
+            # the next
+            if inner == 0 and any(o[0] == "insert" and o[1] == t for o in ops):
+                straddled += 1
     for k in range(1, len(out)):                # never backwards
         out[k] = max(out[k], out[k - 1])
     return out, straddled
+
+
+def _first_unclosed(tokens: list) -> "int | None":
+    """The index of the first opening tag in `tokens` not closed among them."""
+    import re
+    stack = []
+    for k, tok in enumerate(tokens):
+        m = re.match(r"<(/?)([A-Za-z][\w:.-]*)", tok)
+        if not m or tok.rstrip().endswith("/>") or m.group(2).lower() in _VOID:
+            continue
+        if m.group(1):
+            while stack and stack[-1][1] != m.group(2).lower():
+                stack.pop()
+            if stack:
+                stack.pop()
+        else:
+            stack.append((k, m.group(2).lower()))
+    return stack[0][0] if stack else None
+
+
+ANCHOR_SEARCH = 400
+
+
+def _anchored_opcodes(a: list, b: list) -> list:
+    """difflib opcodes for a against b, anchored first on words that occur
+    exactly once in each (as patience diff does). A greedy longest match
+    alone pairs repeated words across a block boundary. Tags are structure,
+    not identity, and never anchor."""
+    import bisect
+    import difflib
+    from collections import Counter
+    def word(t):        # a word without the space it carries
+        return "" if t.startswith("<") else t.strip()
+    ca, cb = Counter(map(word, a)), Counter(map(word, b))
+    at_b = {word(t): j for j, t in enumerate(b) if word(t) and cb[word(t)] == 1}
+    pairs = [(i, at_b[word(t)]) for i, t in enumerate(a)
+             if word(t) and ca[word(t)] == 1 and word(t) in at_b]
+    # The longest run of pairs increasing in both. Of equally long runs, the
+    # one whose anchors' neighbours match too, then whose offset (i - j)
+    # shifts least: a word that moved between blocks is out of line with its
+    # neighbours. Past ANCHOR_SEARCH pairs, patience sorting takes the first
+    # longest run.
+    def context(i, j):
+        return sum(0 <= i + d < len(a) and 0 <= j + d < len(b) and a[i + d] == b[j + d]
+                   for d in (-1, 1))
+    back: list = [None] * len(pairs)
+    if len(pairs) <= ANCHOR_SEARCH:
+        score = []
+        for k, (i, j) in enumerate(pairs):
+            ctx = context(i, j)
+            best = (1, ctx, 0)
+            for m in range(k):
+                if pairs[m][1] < j:
+                    s = (score[m][0] + 1, score[m][1] + ctx,
+                         score[m][2] - abs((i - j) - (pairs[m][0] - pairs[m][1])))
+                    if s > best:
+                        best, back[k] = s, m
+            score.append(best)
+        k = max(range(len(pairs)), key=lambda q: score[q]) if pairs else None
+    else:
+        tails, tail_at = [], []
+        for k, (_, j) in enumerate(pairs):
+            p = bisect.bisect_left(tails, j)
+            back[k] = tail_at[p - 1] if p else None
+            if p == len(tails):
+                tails.append(j)
+                tail_at.append(k)
+            else:
+                tails[p], tail_at[p] = j, k
+        k = tail_at[-1] if tail_at else None
+    anchors = []
+    while k is not None:
+        anchors.append(pairs[k])
+        k = back[k]
+    anchors.reverse()
+
+    def stretch(x, y, prefer_tail):
+        # what touches an anchor stays with it: the shared head and tail are
+        # matched first, in whichever order matches more
+        def head(x, y, limit):
+            n = 0
+            while n < limit and x[n] == y[n]:
+                n += 1
+            return n
+
+        def tail(x, y, limit):
+            n = 0
+            while n < limit and x[-1 - n] == y[-1 - n]:
+                n += 1
+            return n
+        short = min(len(x), len(y))
+        h1 = head(x, y, short)
+        t1 = tail(x, y, short - h1)
+        t2 = tail(x, y, short)
+        h2 = head(x, y, short - t2)
+        h, t = (h2, t2) if (h2 + t2, prefer_tail) > (h1 + t1, False) else (h1, t1)
+        out = [("equal", 0, h, 0, h)] if h else []
+        for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(
+                None, x[h:len(x) - t], y[h:len(y) - t], autojunk=False).get_opcodes():
+            out.append((tag, h + i1, h + i2, h + j1, h + j2))
+        if t:
+            out.append(("equal", len(x) - t, len(x), len(y) - t, len(y)))
+        return out
+
+    ops, pi, pj = [], 0, 0
+    for i, j in anchors + [(len(a), len(b))]:
+        for tag, i1, i2, j1, j2 in stretch(a[pi:i], b[pj:j], i < len(a)):
+            ops.append((tag, pi + i1, pi + i2, pj + j1, pj + j2))
+        if i < len(a):
+            ops.append(("equal" if a[i] == b[j] else "replace", i, i + 1, j, j + 1))
+        pi, pj = i + 1, j + 1
+    merged = []
+    for op in ops:
+        if op[1] == op[2] and op[3] == op[4]:
+            continue
+        if merged and op[0] == "equal" == merged[-1][0] \
+                and merged[-1][2] == op[1] and merged[-1][4] == op[3]:
+            merged[-1] = ("equal", merged[-1][1], op[2], merged[-1][3], op[4])
+        else:
+            merged.append(op)
+    return merged
 
 
 _TAG = None

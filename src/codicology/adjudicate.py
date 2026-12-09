@@ -1043,7 +1043,7 @@ def _adjudicate(epub: str, pdf: str, report: "str | None", scale: float,
     import pypdfium2 as pdfium
     pages = epub_page_texts(epub)
     doc = pdfium.PdfDocument(pdf)
-    have_vision = read_vision.__doc__ is not None and _vision_present()
+    have_vision = _vision_present()
 
     surya_tokens = {i: tokens(t) for i, t in pages.items()}
     align_stats = Counter()

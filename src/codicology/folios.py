@@ -318,7 +318,7 @@ def audit_folios(folios: list[Folio]) -> FolioAudit:
     return FolioAudit(len(good), len(folios), inversions, gaps, duplicates, misreads)
 
 
-def fill_folio_gaps(folios: list[Folio]) -> tuple[dict[int, int], list[tuple]]:
+def fill_folio_gaps(folios: list[Folio]) -> tuple[dict[int, int], list[tuple], list[int]]:
     """
     Fill unprinted folios where the book's arithmetic supplies them.
 

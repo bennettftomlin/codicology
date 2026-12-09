@@ -60,3 +60,47 @@ def test_a_block_cut_while_its_neighbours_are_edited():
     assert _carried(olds, "<p>u0 the</p><p>u1 the the</p><p>u3 the</p>") == \
         (0, [("L0", "<p>u0 the</p>"), ("L1", "<p>u1 the the</p>"), ("L2", ""),
              ("L3", "<p>u3 the</p>")])
+
+
+def test_a_rule_deleted_beside_a_retagged_rule_is_reported_as_a_judgement():
+    # either rule could be the one kept: the boundary is a guess, so say so
+    page = Page(0, "p", [Block("hr", "<hr/>", label="L0"),
+                         Block("hr", '<hr class="x"/>', label="L1"),
+                         Block("p", "<p>u2 v2</p>", label="L2")])
+    assert sync_page(page, '<hr class="y"/><p>u2 v2</p>') == 1
+
+
+def test_repeated_words_are_not_paired_across_a_block_boundary():
+    assert _carried(["<p>u0 the the the AA A A</p>", "<p>u1 <i>the the the</i> AA A A</p>"],
+                    "<p>u0 the the the A A</p><p>u1 the the the AA A A</p>") == \
+        (0, [("L0", "<p>u0 the the the A A</p>"), ("L1", "<p>u1 the the the AA A A</p>")])
+
+
+def test_words_swapped_between_blocks_stay_in_their_blocks():
+    olds = ['<hr class="x"/>', "<p>u1 a the</p>", "<p>u2 the <br/></p>", "<hr/>", "<p>u4 the</p>"]
+    new = '<hr class="x"/><p>u1 the the</p><p>u2 a <br/></p><hr/><p>u4</p>'
+    assert _carried(olds, new) == (0, [("L0", '<hr class="x"/>'), ("L1", "<p>u1 the the</p>"),
+                                       ("L2", "<p>u2 a <br/></p>"), ("L3", "<hr/>"), ("L4", "<p>u4</p>")])
+
+
+def test_tags_swapped_between_blocks_are_reported_as_a_judgement():
+    page = Page(0, "p", [Block("hr", "<hr/>", label="L0"), Block("p", "<p>u1</p>", label="L1"),
+                         Block("h", "<h2>u2</h2>", label="L2")])
+    assert sync_page(page, "<hr/><h2>u1</h2><p>u2</p>") >= 1
+
+
+def test_text_put_in_at_a_boundary_is_reported_as_a_judgement():
+    page = Page(0, "p", [Block("hr", "<hr/>", label="L0"), Block("t", "<i>the</i> u1", label="L1")])
+    assert sync_page(page, '<hr class="y"/><i>the</i> <i>the</i> u1') == 1
+
+
+def test_a_word_moved_as_its_wrapping_goes_does_not_misplace_the_blocks():
+    assert _carried(["<p>u0 <i>the</i></p>", "<p>u1 <br/></p>"], "<p>u0</p><p>u1 the</p>") == \
+        (0, [("L0", "<p>u0</p>"), ("L1", "<p>u1 the</p>")])
+
+
+def test_an_element_opened_at_a_deleted_blocks_edge_goes_with_the_next_block():
+    rest = ' <sup><a href="#fn-1" id="fnref-1">1</a></sup> u1 v1 w1'
+    assert _carried(["<p>u0 v0 w0 the the</p>", "a" + rest, "<p>u2 v2</p>"],
+                    "<i>a</i>" + rest + "<p>u2 v2</p>") == \
+        (0, [("L0", ""), ("L1", "<i>a</i>" + rest), ("L2", "<p>u2 v2</p>")])
